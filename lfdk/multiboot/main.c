@@ -17,13 +17,15 @@
  */
 /*
  * Started by a Multiboot loader on a PC with a BIOS. No OS, no BIOS calls:
- * text mode memory, keyboard controller and real time clock are used directly.
+ * text mode memory, keyboard controller, serial port and real time clock are
+ * used directly.
  */
 #include <cpuid.h>
 
 #include "../hal.h"
 #include "../lfdk.h"
 #include "../x86/x86.h"
+#include "serial.h"
 
 
 #define MB1_LOADED      0x2badb002      /* in EAX */
@@ -201,6 +203,7 @@ void con_draw( int row, int col, unsigned char attr, const char *text, int len )
 
     volatile uint16_t *cell = (volatile uint16_t *)TEXT_VRAM + row * TUI_COLS + col;
 
+    serial_draw( row, col, attr, text, len );
     while( len-- > 0 ) {
 
         *cell++ = (attr << 8) | (unsigned char)*text++;
@@ -210,6 +213,7 @@ void con_draw( int row, int col, unsigned char attr, const char *text, int len )
 
 void con_present( void ) {
 
+    serial_send();
 }
 
 
@@ -217,7 +221,7 @@ void con_present( void ) {
  * Keyboard: scan code set 1, which the controller translates to. A USB
  * keyboard needs the legacy support of the BIOS.
  */
-int con_getkey( void ) {
+static int kbd_getkey( void ) {
 
     static const char plain[] = "\0\0""1234567890\0\0\0\0qwertyuiop[]\n\0asdfghjkl\0\0\0\0\0zxcvbnm";
     static int extended;
@@ -258,6 +262,61 @@ int con_getkey( void ) {
     }
 
     return (!was_extended && (code < (sizeof( plain ) - 1))) ? plain[ code ] : HKEY_NONE;
+}
+
+
+/*
+ * Keys of both consoles are kept until asked for, because showing the I/O
+ * ports of a console would take its input away.
+ */
+static int keys[ 16 ];
+static unsigned int key_in, key_out;
+
+
+static void poll_keys( void ) {
+
+    int key;
+
+    if( ((key = kbd_getkey()) || (key = serial_getkey())) && ((key_in - key_out) < 16) ) {
+
+        keys[ key_in++ % 16 ] = key;
+    }
+}
+
+
+int con_getkey( void ) {
+
+    poll_keys();
+    return (key_in != key_out) ? keys[ key_out++ % 16 ] : HKEY_NONE;
+}
+
+
+/*
+ * I/O ports
+ */
+int hal_io_write8( uint16_t port, uint8_t value ) {
+
+    x86_outb( value, port );
+    return 0;
+}
+
+
+int hal_io_read_page( uint16_t port, uint8_t *buf ) {
+
+    uint16_t addr;
+    int i;
+
+    for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
+
+        addr = port + i;
+        if( (addr == KBD_DATA) || (serial_port() && (addr == serial_port())) ) {
+
+            poll_keys();
+        }
+        buf[ i ] = x86_inb( addr );
+    }
+
+    return 0;
 }
 
 
@@ -314,6 +373,7 @@ void sys_idle( void ) {
         now = x86_inb( PORT_B ) & PORT_B_REFRESH;
         toggles += (now != last);
         last = now;
+        serial_send();
     }
 }
 
@@ -321,6 +381,7 @@ void sys_idle( void ) {
 /* The first module that the loader was told to load */
 static char *module;
 static size_t module_len;
+static const char *cmdline = "";
 
 
 char *sys_load_file( const char *path, size_t *len ) {
@@ -331,40 +392,45 @@ char *sys_load_file( const char *path, size_t *len ) {
 }
 
 
-static void find_module( uint32_t magic, uint32_t info ) {
+static void read_info( uint32_t magic, uint32_t info ) {
 
     const uint32_t *p = (const uint32_t *)info;
-    const uint32_t *end;
+    const uint32_t *end, *mod = NULL;
 
     if( magic == MB1_LOADED ) {
 
-        // Bit 3: mods_count and mods_addr are valid
-        if( !(p[ 0 ] & 0x08) || !p[ 5 ] ) {
+        // Flags bit 2: command line, bit 3: modules
+        if( p[ 0 ] & 0x04 ) {
 
-            return;
+            cmdline = (const char *)p[ 4 ];
         }
-        p = (const uint32_t *)p[ 6 ];
+        if( (p[ 0 ] & 0x08) && p[ 5 ] ) {
+
+            mod = (const uint32_t *)p[ 6 ];
+        }
     }
     else if( magic == MB2_LOADED ) {
 
-        // Tags of type and size, padded to 8 bytes. Type 3 is a module.
+        // Tags of type and size, padded to 8 bytes. Type 0 is the last.
         end = p + p[ 0 ] / 4;
-        for( p += 2 ; (p < end) && p[ 0 ] && (p[ 0 ] != 3) ; p += ((p[ 1 ] + 7) & ~7u) / 4 ) {
+        for( p += 2 ; (p < end) && p[ 0 ] ; p += ((p[ 1 ] + 7) & ~7u) / 4 ) {
 
+            if( p[ 0 ] == 1 ) {
+
+                cmdline = (const char *)&p[ 2 ];
+            }
+            else if( (p[ 0 ] == 3) && !mod ) {
+
+                mod = &p[ 2 ];
+            }
         }
-        if( (p >= end) || !p[ 0 ] ) {
-
-            return;
-        }
-        p += 2;
-    }
-    else {
-
-        return;
     }
 
-    module = (char *)p[ 0 ];
-    module_len = p[ 1 ] - p[ 0 ];
+    if( mod ) {
+
+        module = (char *)mod[ 0 ];
+        module_len = mod[ 1 ] - mod[ 0 ];
+    }
 }
 
 
@@ -397,11 +463,13 @@ static void __attribute__(( noreturn )) reboot( void ) {
 
 void multiboot_main( uint32_t magic, uint32_t info ) {
 
-    find_module( magic, info );
+    read_info( magic, info );
     paging_open();
     x86_find_ecam( 0 );
 
     con_open();
+    serial_open( cmdline );
     lfdk_run( "", LFDK_MAX_PCIBUS - 1 );
+    serial_close();
     reboot();
 }

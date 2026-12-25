@@ -36,6 +36,7 @@ LINUX_SRC	=   posix/curses.c linux/hal.c linux/direct.c
 FREEBSD_SRC	=   posix/curses.c freebsd/hal.c x86/io.c x86/cmos.c
 HAIKU_SRC	=   posix/curses.c haiku/hal.c x86/io.c x86/cmos.c x86/ecam.c
 BARE_SRC	=   x86/x86.c x86/ecam.c x86/io.c x86/cmos.c
+MB_SRC		=   multiboot/start.S multiboot/main.c multiboot/serial.c x86/x86.c x86/ecam.c x86/cmos.c
 
 all: lfdk
 freebsd: lfdk-freebsd
@@ -59,8 +60,8 @@ lfdk.exe: $(CORE) $(BARE_SRC) dos/main.c $(HDRS)
 lfdk.efi: $(CORE) $(BARE_SRC) uefi/main.c $(HDRS)
 	$(EFI_CC) $(EFI_CFLAGS) $(EFI_LDFLAGS) -s -o $@ $(CORE) $(BARE_SRC) uefi/main.c
 
-lfdk.elf: $(CORE) $(BARE_SRC) multiboot/main.c multiboot/start.S multiboot/link.ld $(HDRS)
-	$(CC) $(MB_CFLAGS) $(MB_LDFLAGS) -s -o $@ multiboot/start.S $(CORE) $(BARE_SRC) multiboot/main.c
+lfdk.elf: $(CORE) $(MB_SRC) multiboot/link.ld multiboot/serial.h $(HDRS)
+	$(CC) $(MB_CFLAGS) $(MB_LDFLAGS) -s -o $@ $(CORE) $(MB_SRC)
 
 clean:
 	rm -f *.o lfdk lfdk-freebsd lfdk-haiku lfdk.exe lfdk.efi lfdk.elf

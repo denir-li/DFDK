@@ -83,10 +83,24 @@ menuentry "LFDK" {
 
 It also has a Multiboot 1 header for `multiboot` and `module`.
 
-* It runs without an OS, in VGA text mode. There is no serial console.
+* It runs without an OS, in VGA text mode.
 * A USB keyboard needs the legacy USB support of the BIOS.
 * `Q` restarts the computer, as there is no way back to GRUB.
 * Memory above 4GB needs a CPU with PAE.
+
+### Serial console
+
+Add `console=ttyS0,115200` after `lfdk.elf`:
+
+```
+    multiboot2 /boot/lfdk.elf console=ttyS0,115200
+```
+
+* `ttyS0` to `ttyS3` are 3F8, 2F8, 3E8 and 2E8. For any other port give its I/O address, such as `console=0x3e0,115200`. UARTs that only have memory mapped registers are not supported.
+* 8N1, no flow control. The default speed is 115200.
+* The terminal has to be ANSI/VT100 compatible, with 80x25 characters or more. VGA and the PS/2 keyboard keep working next to it.
+* Ctrl-L redraws the screen, for a terminal that was connected later.
+* Switch the console redirection of the BIOS off after POST if both write to the same port.
 
 ## Keys
 
