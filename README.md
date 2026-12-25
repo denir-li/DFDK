@@ -51,6 +51,22 @@ UEFI looks for `pci.ids` in the root of the volume it was started from, DOS in t
 
 To build and load the driver: `make`, then `sudo insmod bin/lfdd_drv.ko`.
 
+## Starting from GRUB (UEFI)
+
+Copy `lfdk.efi` to `EFI/lfdk/` on a FAT partition and `pci.ids` to the root of the same
+partition. Add this to `/etc/grub.d/40_custom`, then run `sudo update-grub`:
+
+```
+menuentry "LFDK" {
+    insmod chain
+    search --no-floppy --file --set=root /EFI/lfdk/lfdk.efi
+    chainloader /EFI/lfdk/lfdk.efi
+}
+```
+
+`Q` returns to the GRUB menu. Secure Boot has to be off, unless `lfdk.efi` is signed with
+an enrolled key. This needs a UEFI boot; GRUB in BIOS mode cannot start an EFI program.
+
 ## Keys
 
 * `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `Q` quit
