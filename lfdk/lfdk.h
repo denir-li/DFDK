@@ -92,6 +92,10 @@ void hex_bytes( const uint8_t *buf );
 void hex_ascii( const uint8_t *buf );
 
 
+/* embed.c */
+extern const char embed_pciids[], embed_pciids_end[];
+
+
 /* pciids.c */
 void pciids_lookup( const char *text, size_t len, PCIData *list, int count );
 

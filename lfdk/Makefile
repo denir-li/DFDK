@@ -7,12 +7,18 @@
 # Windows x64:      make windows  (needs MinGW-w64, with its ddk headers)
 #   32-bit:         make windows WIN_CC=i686-w64-mingw32-gcc
 #
+# With EMBED=1 pci.ids gets built in, and on Linux and Haiku descriptions of
+# common terminals too. For one file that runs without any other:
+#   Linux: make static      FreeBSD: make freebsd-static
+#   Windows: lfdk.exe -p, after lfdd.sys has been signed
+#
 # hal.h describes what a platform has to provide.
 
 CROSS_COMPILE	=
 CC		=   $(CROSS_COMPILE)gcc
 CFLAGS		=   -O2 -g -Wall -Wextra
 LDLIBS		=   -lncurses
+STATIC_LIBS	=   -lncurses -ltinfo
 BSD_CC		=   cc
 HAIKU_INC	=   /boot/system/develop/headers/ncurses
 
@@ -39,16 +45,28 @@ WIN_ENTRY	=   $(if $(findstring i686,$(WIN_CC)),_DriverEntry@8,DriverEntry)
 SYS_CFLAGS	=   $(WIN_CFLAGS) -ffreestanding -fno-stack-protector -fno-asynchronous-unwind-tables -mno-stack-arg-probe
 SYS_LDFLAGS	=   -nostdlib -Wl,--subsystem,native -Wl,-e,$(WIN_ENTRY) -Wl,--dynamicbase -Wl,--nxcompat
 
-CORE		=   lfdk.c tui.c hexview.c pciids.c screen_pci.c screen_mem.c
+# Chosen by EMBED=1, in a way that BSD make understands too
+EMBED_SRC_1	=   embed.c
+EMBED_DEF_1	=   -DLFDK_EMBED
+EMBED_TERM_1	=   posix/terms.c
+
+CORE		=   lfdk.c tui.c hexview.c pciids.c screen_pci.c screen_mem.c $(EMBED_SRC_$(EMBED))
+DEFS		=   $(EMBED_DEF_$(EMBED))
+POSIX_SRC	=   posix/curses.c $(EMBED_TERM_$(EMBED))
+STATIC		=   EMBED=1 CFLAGS="-O2 -Wall -Wextra" LDFLAGS="-static -s"
 HDRS		=   lfdk.h hal.h ../lfdd/lfdd.h x86/x86.h posix/posix.h haiku/poke.h linux/direct.h
 
-LINUX_SRC	=   posix/curses.c linux/hal.c linux/direct.c
+LINUX_SRC	=   $(POSIX_SRC) linux/hal.c linux/direct.c
 FREEBSD_SRC	=   posix/curses.c freebsd/hal.c x86/io.c x86/cmos.c
-HAIKU_SRC	=   posix/curses.c haiku/hal.c x86/io.c x86/cmos.c x86/ecam.c
+HAIKU_SRC	=   $(POSIX_SRC) haiku/hal.c x86/io.c x86/cmos.c x86/ecam.c
 BARE_SRC	=   x86/x86.c x86/ecam.c x86/io.c x86/cmos.c
 MB_SRC		=   multiboot/start.S multiboot/main.c multiboot/serial.c x86/x86.c x86/ecam.c x86/cmos.c
 
 all: lfdk
+static:
+	$(MAKE) -B lfdk $(STATIC) LDLIBS="$(STATIC_LIBS)"
+freebsd-static:
+	$(MAKE) -B lfdk-freebsd $(STATIC) LDLIBS="-lncursesw -ltinfow"
 freebsd: lfdk-freebsd
 haiku: lfdk-haiku
 dos: lfdk.exe
@@ -57,22 +75,22 @@ multiboot: lfdk.elf
 windows: windows/lfdk.exe windows/lfdd.sys
 
 lfdk: $(CORE) $(LINUX_SRC) $(HDRS)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(CORE) $(LINUX_SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) $(DEFS) $(LDFLAGS) -o $@ $(CORE) $(LINUX_SRC) $(LDLIBS)
 
 lfdk-freebsd: $(CORE) $(FREEBSD_SRC) $(HDRS)
-	$(BSD_CC) $(CFLAGS) $(LDFLAGS) -o $@ $(CORE) $(FREEBSD_SRC) $(LDLIBS)
+	$(BSD_CC) $(CFLAGS) $(DEFS) $(LDFLAGS) -o $@ $(CORE) $(FREEBSD_SRC) $(LDLIBS)
 
 lfdk-haiku: $(CORE) $(HAIKU_SRC) $(HDRS)
-	$(CC) $(CFLAGS) -I$(HAIKU_INC) $(LDFLAGS) -o $@ $(CORE) $(HAIKU_SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) $(DEFS) -I$(HAIKU_INC) $(LDFLAGS) -o $@ $(CORE) $(HAIKU_SRC) $(LDLIBS)
 
 lfdk.exe: $(CORE) $(BARE_SRC) dos/main.c $(HDRS)
-	$(DOS_CC) $(DOS_CFLAGS) -s -o $@ $(CORE) $(BARE_SRC) dos/main.c
+	$(DOS_CC) $(DOS_CFLAGS) $(DEFS) -s -o $@ $(CORE) $(BARE_SRC) dos/main.c
 
 lfdk.efi: $(CORE) $(BARE_SRC) uefi/main.c $(HDRS)
-	$(EFI_CC) $(EFI_CFLAGS) $(EFI_LDFLAGS) -s -o $@ $(CORE) $(BARE_SRC) uefi/main.c
+	$(EFI_CC) $(EFI_CFLAGS) $(DEFS) $(EFI_LDFLAGS) -s -o $@ $(CORE) $(BARE_SRC) uefi/main.c
 
 lfdk.elf: $(CORE) $(MB_SRC) multiboot/link.ld multiboot/serial.h $(HDRS)
-	$(CC) $(MB_CFLAGS) $(MB_LDFLAGS) -s -o $@ $(CORE) $(MB_SRC)
+	$(CC) $(MB_CFLAGS) $(DEFS) $(MB_LDFLAGS) -s -o $@ $(CORE) $(MB_SRC)
 
 windows/lfdk.exe: $(CORE) windows/main.c x86/ecam.c ../lfdd/windows/lfddw.h $(HDRS)
 	$(WIN_CC) $(WIN_CFLAGS) -static -s -o $@ $(CORE) windows/main.c x86/ecam.c
@@ -83,4 +101,4 @@ windows/lfdd.sys: ../lfdd/windows/lfdd.c ../lfdd/windows/lfddw.h x86/x86.h
 clean:
 	rm -f *.o lfdk lfdk-freebsd lfdk-haiku lfdk.exe lfdk.efi lfdk.elf windows/lfdk.exe windows/lfdd.sys
 
-.PHONY: all freebsd haiku dos uefi multiboot windows clean
+.PHONY: all static freebsd freebsd-static haiku dos uefi multiboot windows clean

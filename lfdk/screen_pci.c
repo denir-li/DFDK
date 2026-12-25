@@ -82,7 +82,15 @@ int pci_scan( int maxbus ) {
 void pci_names( const char *path ) {
 
     size_t len;
-    char *text = sys_load_file( path, &len );
+    const char *text = sys_load_file( path, &len );
+
+#ifdef LFDK_EMBED
+    if( !text ) {
+
+        text = embed_pciids;
+        len = embed_pciids_end - embed_pciids;
+    }
+#endif
 
     if( text ) {
 

@@ -141,6 +141,20 @@ Add `console=ttyS0,115200` after `lfdk.elf`:
 * Ctrl-L redraws the screen, for a terminal that was connected later.
 * Switch the console redirection of the BIOS off after POST if both write to the same port.
 
+## One file without any others
+
+| Platform | Command | Result |
+|---|---|---|
+| Linux | `make -C lfdk static` | `lfdk`, static, with `pci.ids` and common terminal descriptions inside |
+| FreeBSD | `make -C lfdk freebsd-static` | `lfdk-freebsd`, static, with `pci.ids` inside |
+| Windows | `lfdk.exe -p single.exe` | a copy of `lfdk.exe` with `lfdd.sys` and `pci.ids` inside; no compiler needed |
+| UEFI, BIOS, DOS, Haiku | add `EMBED=1`, as in `make -C lfdk -B uefi EMBED=1` | `pci.ids` inside |
+
+* A `pci.ids` file is still preferred if there is one.
+* Windows: sign `lfdd.sys` **before** `-p`. While `lfdk` runs, the driver is unpacked to `System32\drivers`.
+* Build the FreeBSD version on the oldest release it has to run on. It uses the terminal database of the base system.
+* On Haiku the system library is always shared, and `ncurses6` has to be installed. DOS still needs a DPMI host.
+
 ## Keys
 
 * `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `Q` quit

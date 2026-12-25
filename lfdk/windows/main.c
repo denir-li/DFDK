@@ -16,8 +16,9 @@
  *
  */
 /*
- * Windows, including Windows PE. lfdd.sys next to this program is loaded
- * while it runs, unless it is loaded already.
+ * Windows, including Windows PE. lfdd.sys is loaded while this program runs,
+ * unless it is loaded already. It is next to the program, or inside it, where
+ * the option -p puts it.
  */
 #include <windows.h>
 #include <winioctl.h>
@@ -33,6 +34,7 @@
 
 static HANDLE lfdd = INVALID_HANDLE_VALUE;
 static SC_HANDLE service;                   /* if this process loaded the driver */
+static wchar_t unpacked[ MAX_PATH + 16 ];   /* driver file to be deleted again */
 static const char *error = "";
 static const char *notice;
 
@@ -59,6 +61,134 @@ static void set_notice( const char *text ) {
 
         notice = text;
     }
+}
+
+
+/*
+ * Files that -p has put into the program, as resources
+ */
+#define RES_DRIVER      "LFDD"
+#define RES_PCIIDS      "PCIIDS"
+
+
+static const void *packed_file( const char *name, DWORD *len ) {
+
+    HRSRC res = FindResourceA( NULL, name, (LPCSTR)RT_RCDATA );
+    HGLOBAL data = res ? LoadResource( NULL, res ) : NULL;
+
+    *len = data ? SizeofResource( NULL, res ) : 0;
+    return data ? LockResource( data ) : NULL;
+}
+
+
+/* path becomes that of a file in the directory of this program */
+static int beside_program( wchar_t *path, const wchar_t *file ) {
+
+    wchar_t *name;
+
+    if( !GetModuleFileNameW( NULL, path, MAX_PATH ) || !(name = wcsrchr( path, L'\\' )) ) {
+
+        return 1;
+    }
+
+    wcscpy( name + 1, file );
+    return 0;
+}
+
+
+static void *read_file( const wchar_t *path, DWORD *len ) {
+
+    HANDLE file = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
+    DWORD size, done;
+    void *data = NULL;
+
+    if( file == INVALID_HANDLE_VALUE ) {
+
+        return NULL;
+    }
+
+    size = GetFileSize( file, NULL );
+    if( (size != INVALID_FILE_SIZE) && size && (data = malloc( size ))
+        && (!ReadFile( file, data, size, &done, NULL ) || (done != size)) ) {
+
+        free( data );
+        data = NULL;
+    }
+
+    CloseHandle( file );
+    *len = size;
+    return data;
+}
+
+
+/* Whether a PE file has a signature. Not whether it is a good one. */
+static int is_signed( const uint8_t *pe, DWORD len ) {
+
+    const IMAGE_DOS_HEADER *dos = (const void *)pe;
+    const IMAGE_NT_HEADERS32 *nt;
+    const IMAGE_DATA_DIRECTORY *dir;
+
+    if( (len < sizeof( *dos )) || (dos->e_magic != IMAGE_DOS_SIGNATURE)
+        || (dos->e_lfanew < 0) || (((uint64_t)dos->e_lfanew + sizeof( IMAGE_NT_HEADERS64 )) > len) ) {
+
+        return 0;
+    }
+
+    nt = (const void *)(pe + dos->e_lfanew);
+    dir = (nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+          ? ((const IMAGE_NT_HEADERS64 *)nt)->OptionalHeader.DataDirectory : nt->OptionalHeader.DataDirectory;
+    return dir[ IMAGE_DIRECTORY_ENTRY_SECURITY ].Size != 0;
+}
+
+
+/* Makes a copy of this program with lfdd.sys and pci.ids inside */
+static int pack( const char *out ) {
+
+    wchar_t self[ MAX_PATH + 16 ], path[ MAX_PATH + 16 ];
+    void *driver = NULL, *pciids = NULL;
+    DWORD driver_len = 0, pciids_len = 0;
+    HANDLE update;
+    char full[ MAX_PATH ] = "";
+
+    if( !GetModuleFileNameW( NULL, self, MAX_PATH ) || beside_program( path, L"lfdd.sys" )
+        || !(driver = read_file( path, &driver_len )) ) {
+
+        fprintf( stderr, "lfdd.sys has to be in the directory of this program\n" );
+        return 1;
+    }
+
+    if( !is_signed( driver, driver_len ) ) {
+
+        printf( "Warning: lfdd.sys is not signed, and cannot be once it is inside\n" );
+    }
+
+    beside_program( path, L"pci.ids" );
+    pciids = read_file( path, &pciids_len );
+
+    if( !GetFullPathNameA( out, MAX_PATH, full, NULL )
+        || !MultiByteToWideChar( CP_ACP, 0, full, -1, path, MAX_PATH )
+        || !CopyFileW( self, path, TRUE ) ) {
+
+        fprintf( stderr, "Cannot create %s: error %lu\n", full, (unsigned long)GetLastError() );
+        return 1;
+    }
+
+    // A copy from a CD would be read-only
+    SetFileAttributesW( path, FILE_ATTRIBUTE_NORMAL );
+
+    update = BeginUpdateResourceW( path, FALSE );
+    if( !update
+        || !UpdateResourceA( update, (LPCSTR)RT_RCDATA, RES_DRIVER, 0, driver, driver_len )
+        || (pciids && !UpdateResourceA( update, (LPCSTR)RT_RCDATA, RES_PCIIDS, 0, pciids, pciids_len ))
+        || !EndUpdateResourceW( update, FALSE ) ) {
+
+        fprintf( stderr, "Cannot write to %s: error %lu\n", full, (unsigned long)GetLastError() );
+        DeleteFileW( path );
+        return 1;
+    }
+
+    printf( "Made %s with lfdd.sys%s inside\n", full, pciids ? " and pci.ids" : "" );
+    return 0;
 }
 
 
@@ -103,7 +233,8 @@ static void explain( DWORD err ) {
 
         case ERROR_FILE_NOT_FOUND:
         case ERROR_PATH_NOT_FOUND:
-            fprintf( stderr, "It has to be in the directory of this program, on a local disk.\n" );
+            fprintf( stderr, "It has to be in the directory of this program, on a local disk,\n"
+                             "or inside it, see option -p.\n" );
             break;
 
         case ERROR_INVALID_IMAGE_HASH:
@@ -125,6 +256,7 @@ static void explain( DWORD err ) {
 static void driver_close( void ) {
 
     SERVICE_STATUS status;
+    int tries;
 
     if( lfdd != INVALID_HANDLE_VALUE ) {
 
@@ -139,26 +271,73 @@ static void driver_close( void ) {
         CloseServiceHandle( service );
         service = NULL;
     }
+
+    // Not possible before the driver has gone
+    for( tries = 0 ; unpacked[ 0 ] && (tries < 20) ; tries++ ) {
+
+        if( DeleteFileW( unpacked ) ) {
+
+            unpacked[ 0 ] = 0;
+            break;
+        }
+        Sleep( 50 );
+    }
+}
+
+
+/*
+ * Where the driver is. The one inside goes to the drivers directory of
+ * Windows, as only administrators can exchange it there before it is loaded.
+ */
+static DWORD find_driver( wchar_t *path ) {
+
+    HANDLE file;
+    const void *data;
+    DWORD len, done, err = 0;
+
+    if( !beside_program( path, L"lfdd.sys" ) && (GetFileAttributesW( path ) != INVALID_FILE_ATTRIBUTES) ) {
+
+        return 0;
+    }
+
+    data = packed_file( RES_DRIVER, &len );
+    if( !data ) {
+
+        return ERROR_FILE_NOT_FOUND;
+    }
+
+    if( !GetSystemDirectoryW( path, MAX_PATH - 20 ) ) {
+
+        return GetLastError();
+    }
+    wcscat( path, L"\\drivers\\lfdd.sys" );
+
+    file = CreateFileW( path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+    if( file == INVALID_HANDLE_VALUE ) {
+
+        return GetLastError();
+    }
+    wcscpy( unpacked, path );
+
+    if( !WriteFile( file, data, len, &done, NULL ) || (done != len) ) {
+
+        err = ERROR_WRITE_FAULT;
+    }
+    CloseHandle( file );
+    return err;
 }
 
 
 static int load_driver( void ) {
 
     wchar_t path[ MAX_PATH + 16 ];
-    wchar_t *name;
     SC_HANDLE scm;
-    DWORD err = 0;
+    DWORD err = find_driver( path );
 
-    if( !GetModuleFileNameW( NULL, path, MAX_PATH ) || !(name = wcsrchr( path, L'\\' )) ) {
+    if( err ) {
 
-        fprintf( stderr, "Cannot find the directory of this program\n" );
-        return 1;
-    }
-    wcscpy( name + 1, L"lfdd.sys" );
-
-    if( GetFileAttributesW( path ) == INVALID_FILE_ATTRIBUTES ) {
-
-        explain( ERROR_FILE_NOT_FOUND );
+        explain( err );
+        driver_close();
         return 1;
     }
 
@@ -568,11 +747,15 @@ char *sys_load_file( const char *path, size_t *len ) {
 
     char *text = NULL;
     long size;
+    DWORD res_len;
     FILE *f = fopen( path, "rb" );
 
     if( !f ) {
 
-        return NULL;
+        // Only pci.ids is ever asked for
+        text = (char *)packed_file( RES_PCIIDS, &res_len );
+        *len = res_len;
+        return text;
     }
 
     if( !fseek( f, 0, SEEK_END ) && ((size = ftell( f )) > 0)
@@ -640,8 +823,14 @@ int main( int argc, char **argv ) {
             }
         }
 
+        if( !strcmp( argv[ i ], "-p" ) && ((i + 1) < argc) ) {
+
+            return pack( argv[ i + 1 ] );
+        }
+
         printf( LFDK_VERTEXT"\n"LFDK_COPYRIGHT );
-        printf( "Usage: "LFDK_PROGNAME" [-h] [-n pci.ids] [-b 255]\n" );
+        printf( "Usage: "LFDK_PROGNAME" [-h] [-n pci.ids] [-b 255] [-p single.exe]\n"
+                "\t-p\tMake a copy of this program with lfdd.sys and pci.ids inside\n" );
         return 1;
     }
 

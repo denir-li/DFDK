@@ -78,6 +78,9 @@ static void con_open( void ) {
                                     , COLOR_RED, COLOR_MAGENTA, COLOR_YELLOW, COLOR_WHITE };
     int i;
 
+#if defined( LFDK_EMBED ) && !defined( __FreeBSD__ )
+    posix_find_terminal();
+#endif
     initscr();
     start_color();
     cbreak();
