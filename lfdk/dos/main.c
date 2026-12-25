@@ -82,31 +82,56 @@ static int map( uint32_t addr ) {
 }
 
 
-uint8_t phys_read8( uint64_t addr ) {
+/* Selector and offset of an address. Returns nonzero if it is not reachable. */
+static int locate( uint64_t addr, int *selector, uint32_t *offset ) {
 
     if( addr < 0x100000 ) {
 
-        return _farpeekb( _dos_ds, addr );
+        *selector = _dos_ds;
+        *offset = addr;
+        return 0;
     }
 
-    if( (addr >> 32) || map( addr ) ) {
-
-        return 0xff;
-    }
-
-    return _farpeekb( map_selector, addr & (MAP_SIZE - 1) );
+    *selector = map_selector;
+    *offset = addr & (MAP_SIZE - 1);
+    return (addr >> 32) || map( addr );
 }
 
 
-void phys_write8( uint64_t addr, uint8_t value ) {
+uint32_t phys_read( uint64_t addr, int size ) {
 
-    if( addr < 0x100000 ) {
+    int selector;
+    uint32_t offset;
 
-        _farpokeb( _dos_ds, addr, value );
+    if( locate( addr, &selector, &offset ) ) {
+
+        return 0xffffffff;
     }
-    else if( !(addr >> 32) && !map( addr ) ) {
 
-        _farpokeb( map_selector, addr & (MAP_SIZE - 1), value );
+    switch( size ) {
+
+        case 1:     return _farpeekb( selector, offset );
+        case 2:     return _farpeekw( selector, offset );
+        default:    return _farpeekl( selector, offset );
+    }
+}
+
+
+void phys_write( uint64_t addr, uint32_t value, int size ) {
+
+    int selector;
+    uint32_t offset;
+
+    if( locate( addr, &selector, &offset ) ) {
+
+        return;
+    }
+
+    switch( size ) {
+
+        case 1:     _farpokeb( selector, offset, value );   break;
+        case 2:     _farpokew( selector, offset, value );   break;
+        default:    _farpokel( selector, offset, value );   break;
     }
 }
 
@@ -157,6 +182,7 @@ int con_getkey( void ) {
         case 0x4d:  return HKEY_RIGHT;
         case 0x49:  return HKEY_PGUP;
         case 0x51:  return HKEY_PGDN;
+        case 0x41:  return HKEY_F7;
     }
 
     key &= 0xff;

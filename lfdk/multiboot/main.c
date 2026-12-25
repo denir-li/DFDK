@@ -164,21 +164,21 @@ static volatile uint8_t *map( uint64_t addr ) {
 }
 
 
-uint8_t phys_read8( uint64_t addr ) {
+uint32_t phys_read( uint64_t addr, int size ) {
 
     volatile uint8_t *p = map( addr );
 
-    return p ? *p : 0xff;
+    return p ? x86_peek( p, size ) : 0xffffffff;
 }
 
 
-void phys_write8( uint64_t addr, uint8_t value ) {
+void phys_write( uint64_t addr, uint32_t value, int size ) {
 
     volatile uint8_t *p = map( addr );
 
     if( p ) {
 
-        *p = value;
+        x86_poke( p, value, size );
     }
 }
 
@@ -223,7 +223,7 @@ void con_present( void ) {
  */
 static int kbd_getkey( void ) {
 
-    static const char plain[] = "\0\0""1234567890\0\0\0\0qwertyuiop[]\n\0asdfghjkl\0\0\0\0\0zxcvbnm";
+    static const char plain[] = "\0\033""1234567890\0\0\b\0qwertyuiop[]\n\0asdfghjkl\0\0\0\0\0zxcvbnm";
     static int extended;
     uint8_t status = x86_inb( KBD_STATUS );
     uint8_t code;
@@ -259,6 +259,7 @@ static int kbd_getkey( void ) {
         case 0x49:  return HKEY_PGUP;
         case 0x51:  return HKEY_PGDN;
         case 0x1c:  return HKEY_ENTER;
+        case 0x41:  return HKEY_F7;
     }
 
     return (!was_extended && (code < (sizeof( plain ) - 1))) ? plain[ code ] : HKEY_NONE;
@@ -294,26 +295,26 @@ int con_getkey( void ) {
 /*
  * I/O ports
  */
-int hal_io_write8( uint16_t port, uint8_t value ) {
+int hal_io_write( uint16_t port, uint32_t value, int size ) {
 
-    x86_outb( value, port );
+    x86_out( value, port, size );
     return 0;
 }
 
 
-int hal_io_read_page( uint16_t port, uint8_t *buf ) {
+int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
 
-    uint16_t addr;
+    uint16_t addr, console = serial_port();
     int i;
 
-    for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
+    for( i = 0 ; i < HAL_PAGE_SIZE ; i += size ) {
 
         addr = port + i;
-        if( (addr == KBD_DATA) || (serial_port() && (addr == serial_port())) ) {
+        if( ((addr & -size) == (KBD_DATA & -size)) || (console && ((addr & -size) == (console & -size))) ) {
 
             poll_keys();
         }
-        buf[ i ] = x86_inb( addr );
+        hal_put( buf + i, x86_in( addr, size ), size );
     }
 
     return 0;

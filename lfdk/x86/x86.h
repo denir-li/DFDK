@@ -27,8 +27,34 @@
 
 #include <stdint.h>
 
-uint8_t phys_read8( uint64_t addr );        /* 0xFF if not mapped */
-void phys_write8( uint64_t addr, uint8_t value );
+/* size is 1, 2 or 4, addr is aligned to it. All ones if not mapped. */
+uint32_t phys_read( uint64_t addr, int size );
+void phys_write( uint64_t addr, uint32_t value, int size );
+
+/* 256 bytes of it */
+void x86_read_page( uint64_t addr, uint8_t *buf, int size );
+
+
+/* One access of that size to mapped memory */
+static inline uint32_t x86_peek( const volatile void *p, int size ) {
+
+    switch( size ) {
+
+        case 1:     return *(const volatile uint8_t *)p;
+        case 2:     return *(const volatile uint16_t *)p;
+        default:    return *(const volatile uint32_t *)p;
+    }
+}
+
+static inline void x86_poke( volatile void *p, uint32_t value, int size ) {
+
+    switch( size ) {
+
+        case 1:     *(volatile uint8_t *)p = value;     break;
+        case 2:     *(volatile uint16_t *)p = value;    break;
+        default:    *(volatile uint32_t *)p = value;    break;
+    }
+}
 
 
 /*
@@ -64,9 +90,31 @@ static inline void x86_outb( uint8_t value, uint16_t port ) {
     __asm__ __volatile__( "outb %0, %1" : : "a"( value ), "Nd"( port ) );
 }
 
+static inline uint32_t x86_in( uint16_t port, int size ) {
+
+    uint16_t value;
+
+    if( size == 2 ) {
+
+        __asm__ __volatile__( "inw %1, %0" : "=a"( value ) : "Nd"( port ) );
+        return value;
+    }
+    return (size == 1) ? x86_inb( port ) : x86_inl( port );
+}
+
 static inline void x86_outl( uint32_t value, uint16_t port ) {
 
     __asm__ __volatile__( "outl %0, %1" : : "a"( value ), "Nd"( port ) );
+}
+
+static inline void x86_out( uint32_t value, uint16_t port, int size ) {
+
+    switch( size ) {
+
+        case 1:     x86_outb( value, port );    break;
+        case 2:     __asm__ __volatile__( "outw %0, %1" : : "a"( (uint16_t)value ), "Nd"( port ) );     break;
+        default:    x86_outl( value, port );    break;
+    }
 }
 
 #endif

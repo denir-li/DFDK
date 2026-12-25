@@ -19,20 +19,20 @@
 #include "x86.h"
 
 
-int hal_io_write8( uint16_t port, uint8_t value ) {
+int hal_io_write( uint16_t port, uint32_t value, int size ) {
 
-    x86_outb( value, port );
+    x86_out( value, port, size );
     return 0;
 }
 
 
-int hal_io_read_page( uint16_t port, uint8_t *buf ) {
+int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
 
     int i;
 
-    for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
+    for( i = 0 ; i < HAL_PAGE_SIZE ; i += size ) {
 
-        buf[ i ] = x86_inb( port + i );
+        hal_put( buf + i, x86_in( port + i, size ), size );
     }
 
     return 0;

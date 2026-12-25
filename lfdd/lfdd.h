@@ -106,6 +106,7 @@ struct lfdd_mem_t {
 };
 
 
+/* For memory and I/O, *_READ_256BYTE takes the access size in buf: 2, 4, else 1 */
 struct lfdd_io_t {
 
     unsigned int    addr;
@@ -136,11 +137,11 @@ struct lfdd_i2c_t {
 /* size is 1, 2 or 4 */
 unsigned int lfdd_io_read( unsigned int addr, int size );
 void lfdd_io_write( unsigned int value, unsigned int addr, int size );
-void lfdd_io_read_256byte( struct lfdd_io_t *pio );
+void lfdd_io_read_256byte( struct lfdd_io_t *pio, int size );
 
 unsigned int lfdd_mem_read( unsigned long long addr, int size );
 int lfdd_mem_write( unsigned int value, unsigned long long addr, int size );
-void lfdd_mem_read_256byte( struct lfdd_mem_t *pmem );
+void lfdd_mem_read_256byte( struct lfdd_mem_t *pmem, int size );
 
 unsigned int lfdd_pci_read( unsigned char bus, unsigned char dev, unsigned char fun, unsigned int reg, int size );
 int lfdd_pci_write( unsigned char bus, unsigned char dev, unsigned char fun, unsigned int reg, unsigned int value, int size );

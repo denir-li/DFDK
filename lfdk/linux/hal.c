@@ -102,6 +102,13 @@ static int command( unsigned long cmd, void *data ) {
 }
 
 
+/* The commands for 1, 2 and 4 bytes follow each other */
+static unsigned long sized( unsigned long cmd, int size ) {
+
+    return cmd + (size >> 1);
+}
+
+
 unsigned int hal_caps( void ) {
 
     return HAL_CAP_PCIEXT | HAL_CAP_MEM64;
@@ -127,16 +134,16 @@ int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 }
 
 
-int hal_pci_write8( int bus, int dev, int fun, int reg, uint8_t value ) {
+int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
     struct lfdd_pcie_t d = { .bus = bus, .dev = dev, .fun = fun, .reg = reg, .buf = value };
 
     if( lfdd < 0 ) {
 
-        return direct_pci_write8( bus, dev, fun, reg, value );
+        return direct_pci_write( bus, dev, fun, reg, value, size );
     }
 
-    return command( LFDD_PCIE_WRITE_BYTE, &d );
+    return command( sized( LFDD_PCIE_WRITE_BYTE, size ), &d );
 }
 
 
@@ -159,17 +166,17 @@ int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 }
 
 
-int hal_mem_write8( uint64_t addr, uint8_t value ) {
+int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 
     struct lfdd_mem_t d = { .addr = addr, .buf = value };
 
     if( lfdd < 0 ) {
 
-        return direct_mem_write8( addr, value );
+        return direct_mem_write( addr, value, size );
     }
 
     // An address that cannot be mapped reads as FF and ignores writes
-    if( command( LFDD_MEM_WRITE_BYTE, &d ) ) {
+    if( command( sized( LFDD_MEM_WRITE_BYTE, size ), &d ) ) {
 
         return (errno != EINVAL) && (errno != ENOMEM);
     }
@@ -178,13 +185,13 @@ int hal_mem_write8( uint64_t addr, uint8_t value ) {
 }
 
 
-int hal_mem_read_page( uint64_t addr, uint8_t *buf ) {
+int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
-    struct lfdd_mem_t d = { .addr = addr };
+    struct lfdd_mem_t d = { .addr = addr, .buf = size };
 
     if( lfdd < 0 ) {
 
-        return direct_mem_read_page( addr, buf );
+        return direct_mem_read_page( addr, buf, size );
     }
 
     if( command( LFDD_MEM_READ_256BYTE, &d ) ) {
@@ -200,18 +207,18 @@ int hal_mem_read_page( uint64_t addr, uint8_t *buf ) {
 /*
  * I/O ports and CMOS
  */
-int hal_io_write8( uint16_t port, uint8_t value ) {
+int hal_io_write( uint16_t port, uint32_t value, int size ) {
 
     struct lfdd_io_t d = { .addr = port, .buf = value };
 
     if( lfdd >= 0 ) {
 
-        return command( LFDD_IO_WRITE_BYTE, &d );
+        return command( sized( LFDD_IO_WRITE_BYTE, size ), &d );
     }
 
     if( ports ) {
 
-        x86_outb( value, port );
+        x86_out( value, port, size );
     }
     else {
 
@@ -221,9 +228,9 @@ int hal_io_write8( uint16_t port, uint8_t value ) {
 }
 
 
-int hal_io_read_page( uint16_t port, uint8_t *buf ) {
+int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
 
-    struct lfdd_io_t d = { .addr = port };
+    struct lfdd_io_t d = { .addr = port, .buf = size };
     int i;
 
     if( lfdd >= 0 ) {
@@ -242,9 +249,9 @@ int hal_io_read_page( uint16_t port, uint8_t *buf ) {
         posix_notice( "Not readable: "POSIX_DENIED );
     }
 
-    for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
+    for( i = 0 ; i < HAL_PAGE_SIZE ; i += size ) {
 
-        buf[ i ] = ports ? x86_inb( port + i ) : 0xff;
+        hal_put( buf + i, ports ? x86_in( port + i, size ) : 0xffffffff, size );
     }
     return 0;
 }
@@ -260,7 +267,7 @@ static uint8_t cmos_read8( uint8_t idx ) {
         return x86_inb( CMOS_DATA_PORT );
     }
 
-    hal_io_write8( CMOS_ADDR_PORT, idx );
+    hal_io_write( CMOS_ADDR_PORT, idx, 1 );
     command( LFDD_IO_READ_BYTE, &d );
     return d.buf;
 }
@@ -281,7 +288,7 @@ int hal_cmos_write8( uint8_t idx, uint8_t value ) {
         return 0;
     }
 
-    return hal_io_write8( CMOS_ADDR_PORT, idx ) || hal_io_write8( CMOS_DATA_PORT, value );
+    return hal_io_write( CMOS_ADDR_PORT, idx, 1 ) || hal_io_write( CMOS_DATA_PORT, value, 1 );
 }
 
 

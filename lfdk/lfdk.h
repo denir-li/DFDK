@@ -55,6 +55,7 @@ typedef struct {
     uint8_t     bus;
     uint8_t     dev;
     uint8_t     fun;
+    uint8_t     pcie;
     char        ventxt[ LFDK_MAX_PCINAME + 1 ];
     char        devtxt[ LFDK_MAX_PCINAME + 1 ];
 
@@ -77,8 +78,9 @@ typedef struct {
 
     int             row;        /* cursor                       */
     int             col;
-    int             input;      /* a new value is being typed   */
-    unsigned char   value;      /* that value                   */
+    int             width;      /* bytes per value: 1, 2, 4     */
+    int             input;      /* digits typed of a new value  */
+    uint32_t        value;      /* that value                   */
 
 } HexEdit;
 
@@ -86,8 +88,12 @@ extern HexEdit hex_edit;
 
 int  hex_digit( int key );                  /* 0 - 15, or -1            */
 int  hex_blink( void );                     /* attribute for input      */
+int  hex_cursor( void );                    /* offset in the page       */
+void hex_next_width( void );
+void hex_width( int bytes_only );           /* call before the others   */
 int  hex_key( int key );                    /* 1: write hex_edit.value  */
-void hex_offsets( int base );
+int  hex_address( int key, uint64_t *addr, int *input );
+void hex_offsets( int base, int first );
 void hex_bytes( const uint8_t *buf );
 void hex_ascii( const uint8_t *buf );
 
@@ -106,6 +112,7 @@ int pci_scan( int maxbus );
 void pci_names( const char *path );
 int pci_screen( int key );
 
+void mem_leave( void );
 void mem_enter( void );
 int mem_screen( int key );
 void io_enter( void );

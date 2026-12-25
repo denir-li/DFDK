@@ -107,17 +107,17 @@ static int lookup( uint64_t addr ) {
 }
 
 
-uint8_t phys_read8( uint64_t addr ) {
+uint32_t phys_read( uint64_t addr, int size ) {
 
-    return lookup( addr ) ? *(volatile uint8_t *)addr : 0xff;
+    return lookup( addr ) ? x86_peek( (void *)addr, size ) : 0xffffffff;
 }
 
 
-void phys_write8( uint64_t addr, uint8_t value ) {
+void phys_write( uint64_t addr, uint32_t value, int size ) {
 
     if( lookup( addr ) == 2 ) {
 
-        *(volatile uint8_t *)addr = value;
+        x86_poke( (void *)addr, value, size );
     }
 }
 
@@ -176,6 +176,8 @@ int con_getkey( void ) {
         case 0x04:  return HKEY_LEFT;
         case 0x09:  return HKEY_PGUP;
         case 0x0a:  return HKEY_PGDN;
+        case 0x11:  return HKEY_F7;
+        case 0x17:  return HKEY_ESC;
     }
 
     if( key.UnicodeChar == '\r' ) {

@@ -25,9 +25,9 @@ void direct_open( void );
 void direct_close( void );
 
 int direct_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value );
-int direct_pci_write8( int bus, int dev, int fun, int reg, uint8_t value );
+int direct_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size );
 int direct_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf );
-int direct_mem_write8( uint64_t addr, uint8_t value );
-int direct_mem_read_page( uint64_t addr, uint8_t *buf );
+int direct_mem_write( uint64_t addr, uint32_t value, int size );
+int direct_mem_read_page( uint64_t addr, uint8_t *buf, int size );
 
 #endif

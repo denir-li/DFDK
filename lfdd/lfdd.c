@@ -43,6 +43,13 @@ static int lfdd_size( unsigned int cmd, unsigned int first ) {
 }
 
 
+/* Access size for 256 bytes. Only aligned accesses stay within a page. */
+static int lfdd_mass_size( unsigned int size, unsigned long long addr ) {
+
+    return (((size == 2) || (size == 4)) && !(addr & (size - 1))) ? size : 1;
+}
+
+
 static long lfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg ) {
 
     union {
@@ -121,7 +128,7 @@ static long lfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
 
         case LFDD_MEM_READ_256BYTE:
             LFDD_GET( d.mem );
-            lfdd_mem_read_256byte( &d.mem );
+            lfdd_mem_read_256byte( &d.mem, lfdd_mass_size( d.mem.buf, d.mem.addr ) );
             LFDD_PUT( d.mem );
 
 
@@ -144,7 +151,7 @@ static long lfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
 
         case LFDD_IO_READ_256BYTE:
             LFDD_GET( d.io );
-            lfdd_io_read_256byte( &d.io );
+            lfdd_io_read_256byte( &d.io, lfdd_mass_size( d.io.buf, d.io.addr ) );
             LFDD_PUT( d.io );
     }
 

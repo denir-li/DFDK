@@ -44,7 +44,7 @@ int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 }
 
 
-int hal_pci_write8( int bus, int dev, int fun, int reg, uint8_t value ) {
+int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
     uint32_t orig;
     uint64_t addr;
@@ -54,14 +54,14 @@ int hal_pci_write8( int bus, int dev, int fun, int reg, uint8_t value ) {
         addr = x86_ecam_addr( bus, dev, fun, reg );
         if( addr ) {
 
-            phys_write8( addr, value );
+            phys_write( addr, value, size );
         }
         return 0;
     }
 
     orig = x86_inl( PCI_ADDR_PORT );
     select( bus, dev, fun, reg );
-    x86_outb( value, PCI_DATA_PORT + (reg & 3) );
+    x86_out( value, PCI_DATA_PORT + (reg & 3), size );
     x86_outl( orig, PCI_ADDR_PORT );
 
     return 0;
@@ -72,14 +72,20 @@ int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 
     uint32_t orig, value;
     uint64_t addr;
-    int i, j;
+    int i;
 
     if( page ) {
 
         addr = x86_ecam_addr( bus, dev, fun, page * HAL_PAGE_SIZE );
+        if( addr ) {
+
+            x86_read_page( addr, buf, 4 );
+            return 0;
+        }
+
         for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
 
-            buf[ i ] = addr ? phys_read8( addr + i ) : 0xff;
+            buf[ i ] = 0xff;
         }
         return 0;
     }
@@ -89,10 +95,7 @@ int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 
         select( bus, dev, fun, i );
         value = x86_inl( PCI_DATA_PORT );
-        for( j = 0 ; j < 4 ; j++ ) {
-
-            buf[ i + j ] = value >> (j * 8);
-        }
+        hal_put( buf + i, value, 4 );
     }
     x86_outl( orig, PCI_ADDR_PORT );
 
@@ -103,22 +106,16 @@ int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 /*
  * Memory, I/O ports, CMOS
  */
-int hal_mem_write8( uint64_t addr, uint8_t value ) {
+int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 
-    phys_write8( addr, value );
+    phys_write( addr, value, size );
     return 0;
 }
 
 
-int hal_mem_read_page( uint64_t addr, uint8_t *buf ) {
+int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
-    int i;
-
-    for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
-
-        buf[ i ] = phys_read8( addr + i );
-    }
-
+    x86_read_page( addr, buf, size );
     return 0;
 }
 

@@ -15,7 +15,7 @@
  * GNU General Public License for more details.
  *
  */
-/* PCIe configuration space through ECAM, for platforms using phys_read8() */
+/* PCIe configuration space through ECAM, for platforms using phys_read() */
 #include "../hal.h"
 #include "x86.h"
 
@@ -27,13 +27,20 @@ static int ecam_first, ecam_last;
 /*
  * ACPI: RSDP -> RSDT or XSDT -> MCFG
  */
-static uint64_t phys_read( uint64_t addr, int size ) {
+static uint8_t read8( uint64_t addr ) {
+
+    return phys_read( addr, 1 );
+}
+
+
+/* Table entries need not be aligned */
+static uint64_t read_table( uint64_t addr, int size ) {
 
     uint64_t value = 0;
 
     while( size-- > 0 ) {
 
-        value = (value << 8) | phys_read8( addr + size );
+        value = (value << 8) | read8( addr + size );
     }
 
     return value;
@@ -44,7 +51,7 @@ static int phys_match( uint64_t addr, const char *text ) {
 
     for( ; *text ; text++, addr++ ) {
 
-        if( phys_read8( addr ) != (uint8_t)*text ) {
+        if( read8( addr ) != (uint8_t)*text ) {
 
             return 0;
         }
@@ -66,7 +73,7 @@ static int is_rsdp( uint64_t addr ) {
 
     for( i = 0 ; i < 20 ; i++ ) {
 
-        sum += phys_read8( addr + i );
+        sum += read8( addr + i );
     }
 
     return !sum;
@@ -95,7 +102,7 @@ void x86_find_ecam( uint64_t rsdp ) {
 
     if( !rsdp ) {
 
-        ebda = phys_read( 0x40e, 2 ) << 4;
+        ebda = read_table( 0x40e, 2 ) << 4;
         if( (ebda >= 0x80000) && (ebda < 0xa0000) ) {
 
             rsdp = search_rsdp( ebda, ebda + 0x400 );
@@ -111,8 +118,8 @@ void x86_find_ecam( uint64_t rsdp ) {
         return;
     }
 
-    table = phys_read( rsdp + 16, 4 );
-    if( (phys_read8( rsdp + 15 ) >= 2) && (entry = phys_read( rsdp + 24, 8 )) ) {
+    table = read_table( rsdp + 16, 4 );
+    if( (read8( rsdp + 15 ) >= 2) && (entry = read_table( rsdp + 24, 8 )) ) {
 
         table = entry;
         width = 8;
@@ -123,7 +130,7 @@ void x86_find_ecam( uint64_t rsdp ) {
         return;
     }
 
-    len = phys_read( table + 4, 4 );
+    len = read_table( table + 4, 4 );
     if( len > 0x10000 ) {
 
         return;
@@ -131,16 +138,16 @@ void x86_find_ecam( uint64_t rsdp ) {
 
     for( off = 36 ; (off + width) <= len ; off += width ) {
 
-        entry = phys_read( table + off, width );
+        entry = read_table( table + off, width );
         if( !phys_match( entry, "MCFG" ) ) {
 
             continue;
         }
 
         // First allocation structure of segment 0
-        if( (phys_read( entry + 4, 4 ) >= 60) && !phys_read( entry + 52, 2 ) ) {
+        if( (read_table( entry + 4, 4 ) >= 60) && !read_table( entry + 52, 2 ) ) {
 
-            x86_set_ecam( phys_read( entry + 44, 8 ), phys_read8( entry + 54 ), phys_read8( entry + 55 ) );
+            x86_set_ecam( read_table( entry + 44, 8 ), read8( entry + 54 ), read8( entry + 55 ) );
         }
         return;
     }
@@ -170,4 +177,15 @@ uint64_t x86_ecam_addr( int bus, int dev, int fun, int reg ) {
     }
 
     return ecam_base + (((uint32_t)bus << 20) | (dev << 15) | (fun << 12) | reg);
+}
+
+
+void x86_read_page( uint64_t addr, uint8_t *buf, int size ) {
+
+    int i;
+
+    for( i = 0 ; i < HAL_PAGE_SIZE ; i += size ) {
+
+        hal_put( buf + i, phys_read( addr + i, size ), size );
+    }
 }

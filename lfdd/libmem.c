@@ -99,6 +99,17 @@ static int lfdd_cross_page( unsigned long long addr, int size ) {
 }
 
 
+static unsigned int lfdd_map_read( struct lfdd_map *m, unsigned int off, int size ) {
+
+    switch( size ) {
+
+        case 1:     return m->io ? readb( m->io + off ) : *(volatile unsigned char *)(m->ram + off);
+        case 2:     return m->io ? readw( m->io + off ) : *(volatile unsigned short *)(m->ram + off);
+        default:    return m->io ? readl( m->io + off ) : *(volatile unsigned int *)(m->ram + off);
+    }
+}
+
+
 unsigned int lfdd_mem_read( unsigned long long addr, int size ) {
 
     struct lfdd_map m;
@@ -109,19 +120,7 @@ unsigned int lfdd_mem_read( unsigned long long addr, int size ) {
         return value;
     }
 
-    switch( size ) {
-
-        case 1:
-            value = m.io ? readb( m.io ) : *(volatile unsigned char *)m.ram;
-            break;
-        case 2:
-            value = m.io ? readw( m.io ) : *(volatile unsigned short *)m.ram;
-            break;
-        default:
-            value = m.io ? readl( m.io ) : *(volatile unsigned int *)m.ram;
-            break;
-    }
-
+    value = lfdd_map_read( &m, 0, size );
     lfdd_unmap( &m );
     return value;
 }
@@ -164,10 +163,10 @@ int lfdd_mem_write( unsigned int value, unsigned long long addr, int size ) {
 }
 
 
-void lfdd_mem_read_256byte( struct lfdd_mem_t *pmem ) {
+void lfdd_mem_read_256byte( struct lfdd_mem_t *pmem, int size ) {
 
     struct lfdd_map m;
-    unsigned int done, len, i;
+    unsigned int done, len, i, value;
     unsigned long long addr;
 
     memset( pmem->mass_buf, 0xff, LFDD_MASSBUF_SIZE );
@@ -187,10 +186,10 @@ void lfdd_mem_read_256byte( struct lfdd_mem_t *pmem ) {
             continue;
         }
 
-        for( i = 0 ; i < len ; i++ ) {
+        for( i = 0 ; i < len ; i += size ) {
 
-            pmem->mass_buf[ done + i ] = m.io ? readb( m.io + i )
-                                              : ((volatile unsigned char *)m.ram)[ i ];
+            value = lfdd_map_read( &m, i, size );
+            memcpy( pmem->mass_buf + done + i, &value, size );
         }
 
         lfdd_unmap( &m );

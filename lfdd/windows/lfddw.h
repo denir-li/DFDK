@@ -19,7 +19,7 @@
 #ifndef LFDDW_H
 #define LFDDW_H
 
-#define LFDDW_VERSION       1       /* of this interface */
+#define LFDDW_VERSION       2       /* of this interface */
 #define LFDDW_NAME          "lfdd"
 #define LFDDW_DATA_SIZE     256
 
@@ -42,7 +42,7 @@ struct lfddw_req_t {
     unsigned int        write;      /* 0: read, 1: write                    */
     unsigned long long  addr;
     unsigned int        size;       /* 1 - 256, returns the bytes accessed  */
-    unsigned int        pad;
+    unsigned int        width;      /* of one access: 1, 2 or 4. addr and size are multiples. */
     unsigned char       data[ LFDDW_DATA_SIZE ];
 };
 

@@ -250,7 +250,7 @@ int serial_getkey( void ) {
 
             if( ((ch >= '0') && (ch <= '9')) || (ch == ';') ) {
 
-                param = (ch == ';') ? param : ch - '0';
+                param = (ch == ';') ? param : param * 10 + ch - '0';
                 continue;
             }
 
@@ -263,6 +263,7 @@ int serial_getkey( void ) {
                 case 'D':   return HKEY_LEFT;
                 case '~':   if( param == 5 )    return HKEY_PGUP;
                             if( param == 6 )    return HKEY_PGDN;
+                            if( param == 18 )   return HKEY_F7;
             }
             continue;
         }
@@ -275,6 +276,10 @@ int serial_getkey( void ) {
 
             return HKEY_ENTER;
         }
+        else if( (ch == 0x08) || (ch == 0x7f) ) {
+
+            return HKEY_BACKSPACE;
+        }
         else if( (ch >= ' ') && (ch <= '~') ) {
 
             return ch;
@@ -283,7 +288,9 @@ int serial_getkey( void ) {
 
     if( state && (++idle > ESC_TIMEOUT) ) {
 
+        // It was the key itself
         state = 0;
+        return HKEY_ESC;
     }
 
     return HKEY_NONE;

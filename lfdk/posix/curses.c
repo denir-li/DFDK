@@ -81,6 +81,8 @@ static void con_open( void ) {
 #if defined( LFDK_EMBED ) && !defined( __FreeBSD__ )
     posix_find_terminal();
 #endif
+    // How long to wait for the rest of a key sequence after ESC, in ms
+    set_escdelay( 50 );
     initscr();
     start_color();
     cbreak();
@@ -126,6 +128,9 @@ int con_getkey( void ) {
         case KEY_RIGHT:     return HKEY_RIGHT;
         case KEY_PPAGE:     return HKEY_PGUP;
         case KEY_NPAGE:     return HKEY_PGDN;
+        case KEY_F( 7 ):    return HKEY_F7;
+        case 0x7f:
+        case KEY_BACKSPACE: return HKEY_BACKSPACE;
     }
 
     return (key < 0x100) ? key : HKEY_NONE;

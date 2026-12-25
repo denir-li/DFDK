@@ -104,12 +104,13 @@ static int is_ram( unsigned long long addr, unsigned int len ) {
 
 
 /* A piece within one page. Returns 0 if Windows does not allow it. */
-static unsigned int mem_piece( int write, unsigned long long addr, unsigned char *data, unsigned int len ) {
+static unsigned int mem_piece( int write, unsigned long long addr, unsigned char *data, unsigned int len, unsigned int width ) {
 
     PHYSICAL_ADDRESS phys;
     volatile unsigned char *p;
     SIZE_T done = 0;
     unsigned int i;
+    uint32_t value = 0;
     int ram;
 
     if( addr >= phys_limit ) {
@@ -139,15 +140,17 @@ static unsigned int mem_piece( int write, unsigned long long addr, unsigned char
         return 0;
     }
 
-    for( i = 0 ; i < len ; i++ ) {
+    for( i = 0 ; i < len ; i += width ) {
 
         if( write ) {
 
-            p[ i ] = data[ i ];
+            RtlCopyMemory( &value, data + i, width );
+            x86_poke( p + i, value, width );
         }
         else {
 
-            data[ i ] = p[ i ];
+            value = x86_peek( p + i, width );
+            RtlCopyMemory( data + i, &value, width );
         }
     }
 
@@ -173,7 +176,7 @@ static unsigned int mem_access( struct lfddw_req_t *req ) {
 
             len = req->size - done;
         }
-        total += mem_piece( req->write, req->addr + done, req->data + done, len );
+        total += mem_piece( req->write, req->addr + done, req->data + done, len, req->width );
     }
 
     return total;
@@ -209,6 +212,7 @@ static unsigned int pci_access( struct lfddw_req_t *req ) {
  */
 static unsigned int io_access( struct lfddw_req_t *req ) {
 
+    uint32_t value = 0;
     unsigned int i;
 
     if( req->addr > 0xffff ) {
@@ -216,15 +220,17 @@ static unsigned int io_access( struct lfddw_req_t *req ) {
         return 0;
     }
 
-    for( i = 0 ; i < req->size ; i++ ) {
+    for( i = 0 ; i < req->size ; i += req->width ) {
 
         if( req->write ) {
 
-            x86_outb( req->data[ i ], (uint16_t)(req->addr + i) );
+            RtlCopyMemory( &value, req->data + i, req->width );
+            x86_out( value, (uint16_t)(req->addr + i), req->width );
         }
         else {
 
-            req->data[ i ] = x86_inb( (uint16_t)(req->addr + i) );
+            value = x86_in( (uint16_t)(req->addr + i), req->width );
+            RtlCopyMemory( req->data + i, &value, req->width );
         }
     }
 
@@ -312,7 +318,9 @@ static NTSTATUS NTAPI lfdd_ioctl( PDEVICE_OBJECT device, PIRP irp ) {
 
     if( (sp->Parameters.DeviceIoControl.InputBufferLength != sizeof( *req ))
         || (sp->Parameters.DeviceIoControl.OutputBufferLength != sizeof( *req ))
-        || !req->size || (req->size > LFDDW_DATA_SIZE) || (req->write > 1) ) {
+        || !req->size || (req->size > LFDDW_DATA_SIZE) || (req->write > 1)
+        || ((req->width != 1) && (req->width != 2) && (req->width != 4))
+        || ((req->addr | req->size) & (req->width - 1)) ) {
 
         return complete( irp, STATUS_INVALID_PARAMETER, 0 );
     }

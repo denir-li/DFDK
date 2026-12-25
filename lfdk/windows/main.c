@@ -381,7 +381,7 @@ static int load_driver( void ) {
 
 static int driver_open( void ) {
 
-    struct lfddw_req_t req = { .space = LFDDW_VERSION_CHECK, .size = 1 };
+    struct lfddw_req_t req = { .space = LFDDW_VERSION_CHECK, .size = 1, .width = 1 };
     DWORD len;
 
     if( enable_privilege() ) {
@@ -422,9 +422,9 @@ static int driver_open( void ) {
 /*
  * Hardware, through the driver. done returns how many bytes were accessed.
  */
-static int transfer( int space, int write, uint64_t addr, uint8_t *data, unsigned int size, unsigned int *done ) {
+static int transfer( int space, int write, uint64_t addr, uint8_t *data, unsigned int size, int width, unsigned int *done ) {
 
-    struct lfddw_req_t req = { .space = space, .write = write, .addr = addr, .size = size };
+    struct lfddw_req_t req = { .space = space, .write = write, .addr = addr, .size = size, .width = width };
     DWORD len;
 
     memset( req.data, 0xff, sizeof( req.data ) );
@@ -448,21 +448,30 @@ static int transfer( int space, int write, uint64_t addr, uint8_t *data, unsigne
 }
 
 
-uint8_t phys_read8( uint64_t addr ) {
+static int transfer_value( int space, uint64_t addr, uint32_t value, int size, unsigned int *done ) {
 
-    uint8_t value = 0xff;
-    unsigned int done;
+    uint8_t data[ 4 ];
 
-    transfer( LFDDW_MEM, 0, addr, &value, 1, &done );
-    return value;
+    hal_put( data, value, size );
+    return transfer( space, 1, addr, data, size, size, done );
 }
 
 
-void phys_write8( uint64_t addr, uint8_t value ) {
+uint32_t phys_read( uint64_t addr, int size ) {
+
+    uint8_t data[ 4 ];
+    unsigned int done;
+
+    transfer( LFDDW_MEM, 0, addr, data, size, size, &done );
+    return hal_get( data, size );
+}
+
+
+void phys_write( uint64_t addr, uint32_t value, int size ) {
 
     unsigned int done;
 
-    transfer( LFDDW_MEM, 1, addr, &value, 1, &done );
+    transfer_value( LFDDW_MEM, addr, value, size, &done );
 }
 
 
@@ -492,7 +501,7 @@ unsigned int hal_caps( void ) {
 }
 
 
-static int pci_transfer( int write, int bus, int dev, int fun, int reg, uint8_t *data, unsigned int size, unsigned int *done ) {
+static int pci_transfer( int write, int bus, int dev, int fun, int reg, uint8_t *data, unsigned int size, int width, unsigned int *done ) {
 
     uint64_t addr = ((uint32_t)bus << 20) | (dev << 15) | (fun << 12) | reg;
 
@@ -505,10 +514,10 @@ static int pci_transfer( int write, int bus, int dev, int fun, int reg, uint8_t 
             *done = 0;
             return 0;
         }
-        return transfer( LFDDW_MEM, write, addr, data, size, done );
+        return transfer( LFDDW_MEM, write, addr, data, size, width, done );
     }
 
-    return transfer( LFDDW_PCI, write, addr, data, size, done );
+    return transfer( LFDDW_PCI, write, addr, data, size, width, done );
 }
 
 
@@ -517,7 +526,7 @@ int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
     uint8_t data[ 2 ];
     unsigned int done;
 
-    if( pci_transfer( 0, bus, dev, fun, reg, data, 2, &done ) ) {
+    if( pci_transfer( 0, bus, dev, fun, reg, data, 2, 2, &done ) ) {
 
         return 1;
     }
@@ -528,11 +537,13 @@ int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 }
 
 
-int hal_pci_write8( int bus, int dev, int fun, int reg, uint8_t value ) {
+int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
+    uint8_t data[ 4 ];
     unsigned int done;
 
-    if( pci_transfer( 1, bus, dev, fun, reg, &value, 1, &done ) ) {
+    hal_put( data, value, size );
+    if( pci_transfer( 1, bus, dev, fun, reg, data, size, size, &done ) ) {
 
         return 1;
     }
@@ -549,7 +560,7 @@ int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 
     unsigned int done;
 
-    if( pci_transfer( 0, bus, dev, fun, page * HAL_PAGE_SIZE, buf, HAL_PAGE_SIZE, &done ) ) {
+    if( pci_transfer( 0, bus, dev, fun, page * HAL_PAGE_SIZE, buf, HAL_PAGE_SIZE, 4, &done ) ) {
 
         return 1;
     }
@@ -562,11 +573,11 @@ int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 }
 
 
-int hal_mem_write8( uint64_t addr, uint8_t value ) {
+int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 
     unsigned int done;
 
-    if( transfer( LFDDW_MEM, 1, addr, &value, 1, &done ) ) {
+    if( transfer_value( LFDDW_MEM, addr, value, size, &done ) ) {
 
         return 1;
     }
@@ -579,11 +590,11 @@ int hal_mem_write8( uint64_t addr, uint8_t value ) {
 }
 
 
-int hal_mem_read_page( uint64_t addr, uint8_t *buf ) {
+int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
     unsigned int done;
 
-    if( transfer( LFDDW_MEM, 0, addr, buf, HAL_PAGE_SIZE, &done ) ) {
+    if( transfer( LFDDW_MEM, 0, addr, buf, HAL_PAGE_SIZE, size, &done ) ) {
 
         return 1;
     }
@@ -596,19 +607,19 @@ int hal_mem_read_page( uint64_t addr, uint8_t *buf ) {
 }
 
 
-int hal_io_write8( uint16_t port, uint8_t value ) {
+int hal_io_write( uint16_t port, uint32_t value, int size ) {
 
     unsigned int done;
 
-    return transfer( LFDDW_IO, 1, port, &value, 1, &done );
+    return transfer_value( LFDDW_IO, port, value, size, &done );
 }
 
 
-int hal_io_read_page( uint16_t port, uint8_t *buf ) {
+int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
 
     unsigned int done;
 
-    return transfer( LFDDW_IO, 0, port, buf, HAL_PAGE_SIZE, &done );
+    return transfer( LFDDW_IO, 0, port, buf, HAL_PAGE_SIZE, size, &done );
 }
 
 
@@ -616,7 +627,7 @@ int hal_cmos_write8( uint8_t idx, uint8_t value ) {
 
     unsigned int done;
 
-    return transfer( LFDDW_CMOS, 1, idx, &value, 1, &done );
+    return transfer( LFDDW_CMOS, 1, idx, &value, 1, 1, &done );
 }
 
 
@@ -624,7 +635,7 @@ int hal_cmos_read_page( uint8_t *buf ) {
 
     unsigned int done;
 
-    return transfer( LFDDW_CMOS, 0, 0, buf, HAL_PAGE_SIZE, &done );
+    return transfer( LFDDW_CMOS, 0, 0, buf, HAL_PAGE_SIZE, 1, &done );
 }
 
 
@@ -711,6 +722,9 @@ int con_getkey( void ) {
             case VK_PRIOR:      return HKEY_PGUP;
             case VK_NEXT:       return HKEY_PGDN;
             case VK_RETURN:     return HKEY_ENTER;
+            case VK_BACK:       return HKEY_BACKSPACE;
+            case VK_ESCAPE:     return HKEY_ESC;
+            case VK_F7:         return HKEY_F7;
         }
 
         if( (in.Event.KeyEvent.uChar.UnicodeChar >= ' ') && (in.Event.KeyEvent.uChar.UnicodeChar <= '~') ) {

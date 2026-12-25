@@ -34,6 +34,7 @@
 
 #include "../hal.h"
 #include "../posix/posix.h"
+#include "../x86/x86.h"
 
 
 const char *platform_device = NULL;
@@ -135,18 +136,18 @@ int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 }
 
 
-int hal_pci_write8( int bus, int dev, int fun, int reg, uint8_t value ) {
+int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
     uint32_t data = value;
 
-    return pci_access( PCIOCWRITE, bus, dev, fun, reg, 1, &data );
+    return pci_access( PCIOCWRITE, bus, dev, fun, reg, size, &data );
 }
 
 
 int hal_pci_read_page( int bus, int dev, int fun, int num, uint8_t *buf ) {
 
     uint32_t data;
-    int i, j;
+    int i;
 
     for( i = 0 ; i < HAL_PAGE_SIZE ; i += 4 ) {
 
@@ -156,10 +157,7 @@ int hal_pci_read_page( int bus, int dev, int fun, int num, uint8_t *buf ) {
             return 1;
         }
 
-        for( j = 0 ; j < 4 ; j++ ) {
-
-            buf[ i + j ] = data >> (j * 8);
-        }
+        hal_put( buf + i, data, 4 );
     }
 
     return 0;
@@ -197,28 +195,28 @@ static volatile uint8_t *map( uint64_t addr ) {
 }
 
 
-int hal_mem_write8( uint64_t addr, uint8_t value ) {
+int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 
     volatile uint8_t *p = map( addr );
 
     if( p ) {
 
-        *p = value;
+        x86_poke( p, value, size );
     }
 
     return 0;
 }
 
 
-int hal_mem_read_page( uint64_t addr, uint8_t *buf ) {
+int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
     volatile uint8_t *p;
     int i;
 
-    for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
+    for( i = 0 ; i < HAL_PAGE_SIZE ; i += size ) {
 
         p = map( addr + i );
-        buf[ i ] = p ? *p : 0xff;
+        hal_put( buf + i, p ? x86_peek( p, size ) : 0xffffffff, size );
     }
 
     return 0;

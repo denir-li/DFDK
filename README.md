@@ -158,8 +158,12 @@ Add `console=ttyS0,115200` after `lfdk.elf`:
 ## Keys
 
 * `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `Q` quit
-* Arrows move, hex digits and Enter write a byte, PgUp/PgDn change device or address
-* `[` and `]` select the 256-byte page of the PCIe extended configuration space (PCI device screen)
+* `W` or `F7` changes the width of one access: 8, 16, 32 bits. Reads and writes use exactly that width, which many MMIO registers require. CMOS is always 8 bits, the PCI configuration space is always read with 32 bits.
+* Arrows move, hex digits and Enter write a value. Backspace corrects it, Esc or any other key drops it.
+* PgUp/PgDn change device or address
+* `[` and `]` select the 256-byte page of the PCIe extended configuration space (PCI device screen). Up and Down go on into the neighbouring page.
+
+The number above the row labels is the offset or address of the cursor (its lower 16 bits). `*` in the PCI list marks PCI Express devices.
 
 ## Source:
 * v0.1.0 - <http://sourceforge.net/projects/lfdk/> ,  [ioctl](https://git.kernel.org/cgit/linux/kernel/git/torvalds/linux.git/commit/?id=b19dd42faf413b4705d4adb38521e82d73fa4249 "Kernel 2.6.36") was removed in Kernel 2.6.36, reference from <http://blog.xuite.net/meloscheng/note/62155264> and <http://blog.chinaunix.net/uid-20543672-id-3015637.html> to fix lfdd/lfdd.c.
@@ -174,5 +178,5 @@ PS. The original author: Merck Hung (<merckhung@gmail.com>). This software is li
 * <https://github.com/DesmondWu/lfdk1>
 * <https://github.com/fcwu/lfdk>
 * <http://rickey-nctu.blogspot.tw/2013/07/linux-firmware-debug-kit-on-ubuntu.html>
-* <https://github.com/WadeChenX/lfdk2>
+* <https://github.com/WadeChenX/lfdk2> : 16 and 32 bit access, cursor offset, Backspace, PCIe mark and paging with the arrows follow the example of this fork
 * <https://github.com/pciutils/pciids>

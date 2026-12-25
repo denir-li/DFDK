@@ -21,22 +21,22 @@
 
 static uint8_t buf[ HAL_PAGE_SIZE ];
 
-static uint64_t phyaddr;
-static unsigned int ioaddr;
-static int mem_input, io_input;     /* 1: address input, 2: digits typed */
+static uint64_t phyaddr, ioaddr;
+static int mem_input, io_input;     /* see hex_address() */
 
 
-static int cursor( void ) {
+/* first is what the cursor position is counted from */
+static void show( int first ) {
 
-    return hex_edit.row * LFDK_BYTE_PER_LINE + hex_edit.col;
-}
+    int col;
 
-
-static void show( void ) {
-
-    hex_offsets( 0 );
+    hex_offsets( 0, first );
     hex_bytes( buf );
     hex_ascii( buf );
+
+    col = tui_text( 22, 56, CYAN_BLUE, "Data Width : " );
+    col = tui_text( 22, col, CYAN_BLUE, (hex_edit.width == 1) ? "8" : (hex_edit.width == 2) ? "16" : "32" );
+    tui_text( 22, col, CYAN_BLUE, " bits" );
 }
 
 
@@ -51,6 +51,20 @@ static void blank( void ) {
 }
 
 
+/* An address that was not confirmed does not stay */
+void mem_leave( void ) {
+
+    if( mem_input ) {
+
+        hex_address( HKEY_ESC, &phyaddr, &mem_input );
+    }
+    if( io_input ) {
+
+        hex_address( HKEY_ESC, &ioaddr, &io_input );
+    }
+}
+
+
 void mem_enter( void ) {
 
     mem_input = 1;
@@ -59,24 +73,25 @@ void mem_enter( void ) {
 
 int mem_screen( int key ) {
 
-    int col, digit = hex_digit( key );
+    int col;
     uint64_t limit = (hal_caps() & HAL_CAP_MEM64) ? ~(uint64_t)0 : 0xffffffff;
+
+    hex_width( 0 );
 
     if( mem_input ) {
 
-        if( key == HKEY_ENTER ) {
+        hex_address( key, &phyaddr, &mem_input );
+        phyaddr &= limit;
+        key = HKEY_NONE;
+    }
 
-            mem_input = 0;
-        }
-        else if( digit >= 0 ) {
+    if( mem_input ) {
 
-            // The first digit starts a new address
-            phyaddr = (mem_input == 1) ? 0 : phyaddr;
-            phyaddr = ((phyaddr << 4) | digit) & limit;
-            mem_input = 2;
-        }
+        blank();
     }
     else {
+
+        phyaddr &= ~(uint64_t)(hex_edit.width - 1);
 
         if( key == HKEY_PGDN ) {
 
@@ -88,26 +103,18 @@ int mem_screen( int key ) {
             phyaddr = (phyaddr >= HAL_PAGE_SIZE) ? phyaddr - HAL_PAGE_SIZE : 0xffffff00;
         }
 
-        if( hex_key( key ) && hal_mem_write8( phyaddr + cursor(), hex_edit.value ) ) {
+        if( (hex_key( key ) && hal_mem_write( phyaddr + hex_cursor(), hex_edit.value, hex_edit.width ))
+            || hal_mem_read_page( phyaddr, buf, hex_edit.width ) ) {
 
             return 1;
         }
-    }
-
-    if( mem_input ) {
-
-        blank();
-    }
-    else if( hal_mem_read_page( phyaddr, buf ) ) {
-
-        return 1;
     }
 
     col = tui_text( 22, 0, WHITE_BLUE, "Type: Memory    Address: " );
     col = tui_hex( 22, col, mem_input ? hex_blink() : WHITE_BLUE, phyaddr, (phyaddr >> 32) ? 16 : 8 );
     tui_text( 22, col, WHITE_BLUE, "h" );
 
-    show();
+    show( phyaddr );
     return 0;
 }
 
@@ -120,43 +127,37 @@ void io_enter( void ) {
 
 int io_screen( int key ) {
 
-    int col, digit = hex_digit( key );
+    int col;
+
+    hex_width( 0 );
 
     if( io_input ) {
 
-        if( key == HKEY_ENTER ) {
-
-            io_input = 0;
-        }
-        else if( digit >= 0 ) {
-
-            ioaddr = (io_input == 1) ? 0 : ioaddr;
-            ioaddr = ((ioaddr << 4) | digit) & 0xffff;
-            io_input = 2;
-        }
-    }
-    else {
-
-        if( key == HKEY_PGDN ) {
-
-            ioaddr = (ioaddr + HAL_PAGE_SIZE) & 0xffff;
-        }
-        else if( key == HKEY_PGUP ) {
-
-            ioaddr = (ioaddr - HAL_PAGE_SIZE) & 0xffff;
-        }
-
-        if( hex_key( key ) && hal_io_write8( ioaddr + cursor(), hex_edit.value ) ) {
-
-            return 1;
-        }
+        hex_address( key, &ioaddr, &io_input );
+        key = HKEY_NONE;
     }
 
     if( io_input ) {
 
         blank();
     }
-    else if( hal_io_read_page( ioaddr, buf ) ) {
+    else {
+
+        ioaddr &= ~(uint64_t)(hex_edit.width - 1);
+
+        if( key == HKEY_PGDN ) {
+
+            ioaddr += HAL_PAGE_SIZE;
+        }
+        else if( key == HKEY_PGUP ) {
+
+            ioaddr -= HAL_PAGE_SIZE;
+        }
+    }
+    ioaddr &= 0xffff;
+
+    if( !io_input && ((hex_key( key ) && hal_io_write( ioaddr + hex_cursor(), hex_edit.value, hex_edit.width ))
+                      || hal_io_read_page( ioaddr, buf, hex_edit.width )) ) {
 
         return 1;
     }
@@ -165,14 +166,16 @@ int io_screen( int key ) {
     col = tui_hex( 22, col, io_input ? hex_blink() : WHITE_BLUE, ioaddr, 4 );
     tui_text( 22, col, WHITE_BLUE, "h" );
 
-    show();
+    show( ioaddr );
     return 0;
 }
 
 
 int cmos_screen( int key ) {
 
-    if( hex_key( key ) && hal_cmos_write8( cursor(), hex_edit.value ) ) {
+    hex_width( 1 );
+
+    if( hex_key( key ) && hal_cmos_write8( hex_cursor(), hex_edit.value ) ) {
 
         return 1;
     }
@@ -184,6 +187,6 @@ int cmos_screen( int key ) {
 
     tui_text( 22, 0, WHITE_BLUE, "Type: CMOS" );
 
-    show();
+    show( 0 );
     return 0;
 }

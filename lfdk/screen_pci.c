@@ -31,6 +31,37 @@ static int lightbar;
 static int cfg_page;
 
 
+/* Whether the capability list has PCI Express */
+static int is_pcie( const PCIData *p ) {
+
+    uint16_t value = 0;
+    int pos, tries;
+
+    if( hal_pci_read16( p->bus, p->dev, p->fun, 0x06, &value ) || !(value & 0x10)
+        || hal_pci_read16( p->bus, p->dev, p->fun, 0x34, &value ) ) {
+
+        return 0;
+    }
+
+    // Bounded, the list may be broken
+    for( tries = 0 ; tries < 48 ; tries++ ) {
+
+        pos = value & 0xfc;
+        if( (pos < 0x40) || hal_pci_read16( p->bus, p->dev, p->fun, pos, &value ) || (value == 0xffff) ) {
+
+            return 0;
+        }
+        if( (value & 0xff) == 0x10 ) {
+
+            return 1;
+        }
+        value >>= 8;
+    }
+
+    return 0;
+}
+
+
 int pci_scan( int maxbus ) {
 
     int bus, dev, fun, col;
@@ -71,6 +102,7 @@ int pci_scan( int maxbus ) {
 
                     return 1;
                 }
+                p->pcie = is_pcie( p );
             }
         }
     }
@@ -185,15 +217,29 @@ static int device_screen( int key ) {
         hex_edit.input = 0;
     }
 
+    else if( (key == HKEY_UP) && !hex_edit.row && cfg_page ) {
+
+        // Over the border into the next page
+        cfg_page--;
+        hex_edit.row = 15;
+        hex_edit.input = 0;
+        key = HKEY_NONE;
+    }
+    else if( (key == HKEY_DOWN) && (hex_edit.row == 15) && (cfg_page < (pages - 1)) ) {
+
+        cfg_page++;
+        hex_edit.row = 0;
+        hex_edit.input = 0;
+        key = HKEY_NONE;
+    }
+
     p = &pci_list[ curr_index ];
+    hex_width( 0 );
 
-    if( hex_key( key ) ) {
+    if( hex_key( key ) && hal_pci_write( p->bus, p->dev, p->fun, cfg_page * HAL_PAGE_SIZE + hex_cursor()
+                                       , hex_edit.value, hex_edit.width ) ) {
 
-        if( hal_pci_write8( p->bus, p->dev, p->fun, cfg_page * HAL_PAGE_SIZE
-                            + hex_edit.row * LFDK_BYTE_PER_LINE + hex_edit.col, hex_edit.value ) ) {
-
-            return 1;
-        }
+        return 1;
     }
 
     if( hal_pci_read_page( p->bus, p->dev, p->fun, 0, cfg )
@@ -231,7 +277,9 @@ static int device_screen( int key ) {
     // PCI information
     //
     tui_text( 4, 56, CYAN_BLUE, "Refresh    : ON" );
-    tui_text( 6, 56, CYAN_BLUE, "Data Width : 8 bits" );
+    col = tui_text( 6, 56, CYAN_BLUE, "Data Width : " );
+    col = tui_text( 6, col, CYAN_BLUE, (hex_edit.width == 1) ? "8" : (hex_edit.width == 2) ? "16" : "32" );
+    tui_text( 6, col, CYAN_BLUE, " bits" );
 
     col = tui_text( 8, 56, CYAN_BLUE, "VID:DID = " );
     col = tui_hex( 8, col, CYAN_BLUE, p->venid, 4 );
@@ -257,7 +305,7 @@ static int device_screen( int key ) {
     //
     // PCI bus, device, function number
     //
-    col = tui_text( 22, 0, WHITE_BLUE, "Type: PCI    Bus " );
+    col = tui_text( 22, 0, WHITE_BLUE, p->pcie ? "Type: PCIe   Bus " : "Type: PCI    Bus " );
     col = tui_hex( 22, col, WHITE_BLUE, p->bus, 2 );
     col = tui_text( 22, col, WHITE_BLUE, "    Device " );
     col = tui_hex( 22, col, WHITE_BLUE, p->dev, 2 );
@@ -265,7 +313,7 @@ static int device_screen( int key ) {
     tui_hex( 22, col, WHITE_BLUE, p->fun, 2 );
 
 
-    hex_offsets( cfg_page * HAL_PAGE_SIZE );
+    hex_offsets( cfg_page * HAL_PAGE_SIZE, cfg_page * HAL_PAGE_SIZE );
     hex_bytes( cfg_page ? page : cfg );
 
     return 0;
@@ -344,7 +392,7 @@ static void list_screen( int key ) {
 
     list_key( key );
 
-    tui_text( 1, 0, BLACK_GREEN, "Name                                              Vendor  Device  Bus# Dev# Fun# " );
+    tui_text( 1, 0, BLACK_GREEN, " Name (* PCIe)                                    Vendor  Device  Bus# Dev# Fun# " );
 
     for( i = curr_index ; (i < (curr_index + ROWS_PER_PAGE)) && (i < last_index) ; i++ ) {
 
@@ -352,12 +400,13 @@ static void list_screen( int key ) {
         row = 2 + i - curr_index;
         attr = ((i - curr_index) == lightbar) ? BLACK_YELLOW : WHITE_BLUE;
 
-        col = p->ventxt[ 0 ] ? tui_textn( row, 0, attr, p->ventxt, 12 )
-                             : tui_hex( row, 0, attr, p->venid, 4 );
+        col = tui_text( row, 0, attr, p->pcie ? "*" : " " );
+        col = p->ventxt[ 0 ] ? tui_textn( row, col, attr, p->ventxt, 12 )
+                             : tui_hex( row, col, attr, p->venid, 4 );
         col = tui_text( row, col, attr, ", " );
         if( p->devtxt[ 0 ] ) {
 
-            tui_textn( row, col, attr, p->devtxt, 35 );
+            tui_textn( row, col, attr, p->devtxt, 34 );
         }
         else {
 

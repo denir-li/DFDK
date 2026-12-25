@@ -38,6 +38,7 @@
 
 #include "../hal.h"
 #include "../posix/posix.h"
+#include "../x86/x86.h"
 #include "direct.h"
 
 
@@ -159,11 +160,12 @@ int direct_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 }
 
 
-int direct_pci_write8( int bus, int dev, int fun, int reg, uint8_t value ) {
+int direct_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
     int fd = open_config( bus, dev, fun, O_RDWR );
 
-    if( (fd < 0) || (pwrite( fd, &value, 1, reg ) != 1) ) {
+    // Little endian, and the kernel writes aligned values in one go
+    if( (fd < 0) || (pwrite( fd, &value, size, reg ) != size) ) {
 
         posix_notice( (errno == EPERM) ? "Not written: "POSIX_DENIED : "Not written: no such register" );
     }
@@ -227,14 +229,14 @@ static const RamRange *find_range( uint64_t addr ) {
 }
 
 
-int direct_mem_write8( uint64_t addr, uint8_t value ) {
+int direct_mem_write( uint64_t addr, uint32_t value, int size ) {
 
     void *base;
     volatile uint8_t *p = map( addr, PROT_READ | PROT_WRITE, &base );
 
     if( p ) {
 
-        *p = value;
+        x86_poke( p, value, size );
         munmap( base, page_size );
     }
     else if( (mem_fd >= 0) && find_range( addr ) ) {
@@ -251,7 +253,7 @@ int direct_mem_write8( uint64_t addr, uint8_t value ) {
 
 
 /* A piece within one page */
-static void read_piece( uint64_t addr, uint8_t *buf, int len ) {
+static void read_piece( uint64_t addr, uint8_t *buf, int len, int size ) {
 
     const RamRange *r = find_range( addr );
     volatile uint8_t *p;
@@ -272,15 +274,15 @@ static void read_piece( uint64_t addr, uint8_t *buf, int len ) {
         return;
     }
 
-    for( i = 0 ; i < len ; i++ ) {
+    for( i = 0 ; i < len ; i += size ) {
 
-        buf[ i ] = p[ i ];
+        hal_put( buf + i, x86_peek( p + i, size ), size );
     }
     munmap( base, page_size );
 }
 
 
-int direct_mem_read_page( uint64_t addr, uint8_t *buf ) {
+int direct_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
     int done, len;
 
@@ -293,7 +295,7 @@ int direct_mem_read_page( uint64_t addr, uint8_t *buf ) {
             len = HAL_PAGE_SIZE - done;
         }
 
-        read_piece( addr + done, buf + done, len );
+        read_piece( addr + done, buf + done, len, size );
     }
 
     return 0;

@@ -99,21 +99,21 @@ static volatile uint8_t *map( uint64_t addr ) {
 }
 
 
-uint8_t phys_read8( uint64_t addr ) {
+uint32_t phys_read( uint64_t addr, int size ) {
 
     volatile uint8_t *p = map( addr );
 
-    return p ? *p : 0xff;
+    return p ? x86_peek( p, size ) : 0xffffffff;
 }
 
 
-void phys_write8( uint64_t addr, uint8_t value ) {
+void phys_write( uint64_t addr, uint32_t value, int size ) {
 
     volatile uint8_t *p = map( addr );
 
     if( p ) {
 
-        *p = value;
+        x86_poke( p, value, size );
     }
 }
 
@@ -199,7 +199,7 @@ int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 }
 
 
-int hal_pci_write8( int bus, int dev, int fun, int reg, uint8_t value ) {
+int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
     uint32 data = value;
     uint64_t addr;
@@ -209,12 +209,12 @@ int hal_pci_write8( int bus, int dev, int fun, int reg, uint8_t value ) {
         addr = x86_ecam_addr( bus, dev, fun, reg );
         if( addr ) {
 
-            phys_write8( addr, value );
+            phys_write( addr, value, size );
         }
         return 0;
     }
 
-    return pci_access( POKE_PCI_WRITE_CONFIG, bus, dev, fun, reg, 1, &data );
+    return pci_access( POKE_PCI_WRITE_CONFIG, bus, dev, fun, reg, size, &data );
 }
 
 
@@ -222,14 +222,20 @@ int hal_pci_read_page( int bus, int dev, int fun, int num, uint8_t *buf ) {
 
     uint64_t addr;
     uint32 data;
-    int i, j;
+    int i;
 
     if( num ) {
 
         addr = x86_ecam_addr( bus, dev, fun, num * HAL_PAGE_SIZE );
+        if( addr ) {
+
+            x86_read_page( addr, buf, 4 );
+            return 0;
+        }
+
         for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
 
-            buf[ i ] = addr ? phys_read8( addr + i ) : 0xff;
+            buf[ i ] = 0xff;
         }
         return 0;
     }
@@ -242,10 +248,7 @@ int hal_pci_read_page( int bus, int dev, int fun, int num, uint8_t *buf ) {
             return 1;
         }
 
-        for( j = 0 ; j < 4 ; j++ ) {
-
-            buf[ i + j ] = data >> (j * 8);
-        }
+        hal_put( buf + i, data, 4 );
     }
 
     return 0;
@@ -255,21 +258,15 @@ int hal_pci_read_page( int bus, int dev, int fun, int num, uint8_t *buf ) {
 /*
  * Physical memory
  */
-int hal_mem_write8( uint64_t addr, uint8_t value ) {
+int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 
-    phys_write8( addr, value );
+    phys_write( addr, value, size );
     return 0;
 }
 
 
-int hal_mem_read_page( uint64_t addr, uint8_t *buf ) {
+int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
-    int i;
-
-    for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
-
-        buf[ i ] = phys_read8( addr + i );
-    }
-
+    x86_read_page( addr, buf, size );
     return 0;
 }

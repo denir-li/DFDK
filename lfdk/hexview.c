@@ -22,7 +22,8 @@
 #define BLINK_FRAMES    128
 
 
-HexEdit hex_edit;
+HexEdit hex_edit = { .width = 1 };
+static int wanted_width = 1;
 
 
 int hex_digit( int key ) {
@@ -52,62 +53,136 @@ int hex_blink( void ) {
 }
 
 
+int hex_cursor( void ) {
+
+    return hex_edit.row * LFDK_BYTE_PER_LINE + hex_edit.col;
+}
+
+
+/* 8, 16, 32 bits, and again */
+void hex_next_width( void ) {
+
+    wanted_width = (wanted_width == 4) ? 1 : wanted_width * 2;
+}
+
+
+void hex_width( int bytes_only ) {
+
+    hex_edit.width = bytes_only ? 1 : wanted_width;
+    hex_edit.col &= ~(hex_edit.width - 1);
+}
+
+
 /*
  * Cursor movement and value input. Returns 1 when Enter confirmed a value,
- * to be written at offset hex_edit.row * 16 + hex_edit.col.
+ * to be written at offset hex_cursor() of the page. Any other key than a digit
+ * or Backspace drops an unconfirmed value.
  */
 int hex_key( int key ) {
 
     HexEdit *e = &hex_edit;
     int digit = hex_digit( key );
 
+    if( key == HKEY_NONE ) {
+
+        return 0;
+    }
+
     if( digit >= 0 ) {
 
         if( !e->input ) {
 
             e->value = 0;
-            e->input = 1;
+        }
+        if( e->input < (e->width * 2) ) {
+
+            e->input++;
         }
 
         e->value = (e->value << 4) | digit;
+        if( e->width < 4 ) {
+
+            e->value &= (1u << (e->width * 8)) - 1;
+        }
         return 0;
     }
 
-    switch( key ) {
+    if( e->input && (key == HKEY_BACKSPACE) ) {
 
-        case HKEY_UP:       if( e->row > 0 )    e->row--;   break;
-        case HKEY_DOWN:     if( e->row < 15 )   e->row++;   break;
-        case HKEY_LEFT:     if( e->col > 0 )    e->col--;   break;
-        case HKEY_RIGHT:    if( e->col < 15 )   e->col++;   break;
-        case HKEY_PGUP:
-        case HKEY_PGDN:     break;
-
-        case HKEY_ENTER:
-            if( e->input ) {
-
-                e->input = 0;
-                return 1;
-            }
-            return 0;
-
-        default:
-            return 0;
+        e->value >>= 4;
+        e->input--;
+        return 0;
     }
 
-    // Moving away drops an unconfirmed value
+    if( e->input && (key == HKEY_ENTER) ) {
+
+        e->input = 0;
+        return 1;
+    }
+
     e->input = 0;
+    switch( key ) {
+
+        case HKEY_UP:       if( e->row > 0 )                    e->row--;               break;
+        case HKEY_DOWN:     if( e->row < 15 )                   e->row++;               break;
+        case HKEY_LEFT:     if( e->col > 0 )                    e->col -= e->width;     break;
+        case HKEY_RIGHT:    if( (e->col + e->width) < 16 )      e->col += e->width;     break;
+    }
+
     return 0;
 }
 
 
-void hex_offsets( int base ) {
+/*
+ * Address input. input is 1 when it starts, 2 once the address was changed,
+ * and 0 at the end. Esc and other keys bring the old address back.
+ */
+int hex_address( int key, uint64_t *addr, int *input ) {
+
+    static uint64_t old;
+    int digit = hex_digit( key );
+
+    if( *input == 1 ) {
+
+        old = *addr;
+    }
+
+    if( digit >= 0 ) {
+
+        // The first digit starts a new address
+        *addr = (((*input == 1) ? 0 : *addr) << 4) | digit;
+        *input = 2;
+    }
+    else if( key == HKEY_BACKSPACE ) {
+
+        *addr >>= 4;
+        *input = 2;
+    }
+    else if( key != HKEY_NONE ) {
+
+        if( key != HKEY_ENTER ) {
+
+            *addr = old;
+        }
+        *input = 0;
+    }
+
+    return *input;
+}
+
+
+/* first is what the cursor position is counted from, base the row labels */
+void hex_offsets( int base, int first ) {
 
     int i;
 
-    tui_text( 4, 1, RED_BLUE, "0000" );
+    tui_hex( 4, 1, RED_BLUE, first + hex_cursor(), 4 );
     for( i = 0 ; i < LFDK_BYTE_PER_LINE ; i++ ) {
 
-        tui_hex( 4, 6 + i * 3, RED_BLUE, i, 2 );
+        if( !(i % hex_edit.width) ) {
+
+            tui_hex( 4, 6 + i * 3, RED_BLUE, i, hex_edit.width * 2 );
+        }
         tui_hex( 5 + i, 1, RED_BLUE, base + i * LFDK_BYTE_PER_LINE, 4 );
     }
 }
@@ -116,13 +191,13 @@ void hex_offsets( int base ) {
 void hex_bytes( const uint8_t *buf ) {
 
     int i, j, attr;
-    uint8_t value;
+    uint32_t value;
 
     for( i = 0 ; i < LFDK_BYTE_PER_LINE ; i++ ) {
 
-        for( j = 0 ; j < LFDK_BYTE_PER_LINE ; j++ ) {
+        for( j = 0 ; j < LFDK_BYTE_PER_LINE ; j += hex_edit.width ) {
 
-            value = buf[ i * LFDK_BYTE_PER_LINE + j ];
+            value = hal_get( buf + i * LFDK_BYTE_PER_LINE + j, hex_edit.width );
             attr = value ? YELLOW_BLUE : WHITE_BLUE;
 
             if( (i == hex_edit.row) && (j == hex_edit.col) ) {
@@ -138,7 +213,7 @@ void hex_bytes( const uint8_t *buf ) {
                 }
             }
 
-            tui_hex( 5 + i, 6 + j * 3, attr, value, 2 );
+            tui_hex( 5 + i, 6 + j * 3, attr, value, hex_edit.width * 2 );
         }
     }
 }

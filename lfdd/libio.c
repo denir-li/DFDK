@@ -17,6 +17,7 @@
  */
 #include <linux/module.h>
 #include <linux/spinlock.h>
+#include <linux/string.h>
 #include <asm/io.h>
 
 #include "lfdd.h"
@@ -63,12 +64,14 @@ void lfdd_io_write( unsigned int value, unsigned int addr, int size ) {
 }
 
 
-void lfdd_io_read_256byte( struct lfdd_io_t *pio ) {
+void lfdd_io_read_256byte( struct lfdd_io_t *pio, int size ) {
 
+    unsigned int value;
     int i;
 
-    for( i = 0 ; i < LFDD_MASSBUF_SIZE ; i++ ) {
+    for( i = 0 ; i < LFDD_MASSBUF_SIZE ; i += size ) {
 
-        pio->mass_buf[ i ] = lfdd_io_read( pio->addr + i, 1 );
+        value = lfdd_io_read( pio->addr + i, size );
+        memcpy( pio->mass_buf + i, &value, size );
     }
 }

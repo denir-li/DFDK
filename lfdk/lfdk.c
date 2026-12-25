@@ -37,7 +37,7 @@ static void base_screen( void ) {
     tui_clear( 1, 0, 22, 80, WHITE_BLUE );
 
     tui_clear( 23, 0, 1, 80, BLACK_WHITE );
-    tui_text( 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)emory (I)O CM(O)S" );
+    tui_text( 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)emory (I)O CM(O)S (W)idth" );
 
     tui_clear( 24, 0, 1, 80, 0x07 );
 }
@@ -90,25 +90,35 @@ int lfdk_run( const char *pciids, int maxbus ) {
 
             case 'p':
             case 'P':
+                mem_leave();
                 func = PCI_FUNC;
                 pci_show_device = 0;
                 break;
 
             case 'm':
             case 'M':
+                mem_leave();
                 func = MEM_SPACE_FUNC;
                 mem_enter();
                 break;
 
             case 'i':
             case 'I':
+                mem_leave();
                 func = IO_SPACE_FUNC;
                 io_enter();
                 break;
 
             case 'o':
             case 'O':
+                mem_leave();
                 func = CMOS_SPACE_FUNC;
+                break;
+
+            case 'w':
+            case 'W':
+            case HKEY_F7:
+                hex_next_width();
                 break;
 
             default:
