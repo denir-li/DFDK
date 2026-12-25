@@ -1,11 +1,13 @@
 
 
 all:
-	mkdir bin
+	mkdir -p bin
 	$(MAKE) -C lfdd
 	$(MAKE) -C lfdk
 	cp -f lfdd/lfdd_drv.ko bin
 	cp -f lfdk/lfdk bin
+
+.PHONY: all clean
 
 clean:
 	$(MAKE) -C lfdd clean

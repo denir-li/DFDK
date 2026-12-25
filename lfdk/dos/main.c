@@ -1,0 +1,261 @@
+/*
+ * LFDK - Linux Firmware Debug Kit
+ * File: dos/main.c
+ *
+ * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
+ *
+ * This software is licensed under the terms of the GNU General Public
+ * License version 2, as published by the Free Software Foundation, and
+ * may be copied, distributed, and modified under those terms.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ */
+/* DOS with a 32-bit DPMI host, built with DJGPP */
+#include <bios.h>
+#include <conio.h>
+#include <dos.h>
+#include <dpmi.h>
+#include <go32.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/farptr.h>
+#include <sys/movedata.h>
+#include <sys/segments.h>
+#include <unistd.h>
+
+#include "../hal.h"
+#include "../lfdk.h"
+#include "../x86/x86.h"
+
+
+#define TEXT_VRAM       0xb8000
+#define MAP_SIZE        4096
+
+
+/*
+ * Physical memory. The first megabyte is reachable at any time, the rest is
+ * mapped by the DPMI host. One page stays mapped until another is needed.
+ */
+static int map_selector;
+static uint32_t map_page = 0xffffffff;
+
+
+static int map( uint32_t addr ) {
+
+    static __dpmi_meminfo info;
+    static int mapped = 0;
+
+    addr &= ~(uint32_t)(MAP_SIZE - 1);
+    if( addr == map_page ) {
+
+        return 0;
+    }
+
+    if( mapped ) {
+
+        __dpmi_free_physical_address_mapping( &info );
+        mapped = 0;
+    }
+    map_page = 0xffffffff;
+
+    info.address = addr;
+    info.size = MAP_SIZE;
+    if( __dpmi_physical_address_mapping( &info ) ) {
+
+        return 1;
+    }
+    mapped = 1;
+
+    if( __dpmi_set_segment_base_address( map_selector, info.address ) ) {
+
+        return 1;
+    }
+
+    map_page = addr;
+    return 0;
+}
+
+
+uint8_t phys_read8( uint64_t addr ) {
+
+    if( addr < 0x100000 ) {
+
+        return _farpeekb( _dos_ds, addr );
+    }
+
+    if( (addr >> 32) || map( addr ) ) {
+
+        return 0xff;
+    }
+
+    return _farpeekb( map_selector, addr & (MAP_SIZE - 1) );
+}
+
+
+void phys_write8( uint64_t addr, uint8_t value ) {
+
+    if( addr < 0x100000 ) {
+
+        _farpokeb( _dos_ds, addr, value );
+    }
+    else if( !(addr >> 32) && !map( addr ) ) {
+
+        _farpokeb( map_selector, addr & (MAP_SIZE - 1), value );
+    }
+}
+
+
+unsigned int hal_caps( void ) {
+
+    return x86_has_ecam() ? HAL_CAP_PCIEXT : 0;
+}
+
+
+/*
+ * Screen and keyboard
+ */
+void con_draw( int row, int col, unsigned char attr, const char *text, int len ) {
+
+    unsigned short cells[ TUI_COLS ];
+    int i;
+
+    for( i = 0 ; i < len ; i++ ) {
+
+        cells[ i ] = (attr << 8) | (unsigned char)text[ i ];
+    }
+
+    dosmemput( cells, len * 2, TEXT_VRAM + (row * TUI_COLS + col) * 2 );
+}
+
+
+void con_present( void ) {
+
+}
+
+
+int con_getkey( void ) {
+
+    int key;
+
+    if( !bioskey( 0x11 ) ) {
+
+        return HKEY_NONE;
+    }
+
+    key = bioskey( 0x10 );
+    switch( key >> 8 ) {
+
+        case 0x48:  return HKEY_UP;
+        case 0x50:  return HKEY_DOWN;
+        case 0x4b:  return HKEY_LEFT;
+        case 0x4d:  return HKEY_RIGHT;
+        case 0x49:  return HKEY_PGUP;
+        case 0x51:  return HKEY_PGDN;
+    }
+
+    key &= 0xff;
+    return (key == '\r') ? HKEY_ENTER : key;
+}
+
+
+/*
+ * System
+ */
+void sys_time( int *hour, int *min, int *sec ) {
+
+    struct time now;
+
+    gettime( &now );
+    *hour = now.ti_hour;
+    *min = now.ti_min;
+    *sec = now.ti_sec;
+}
+
+
+void sys_idle( void ) {
+
+    delay( 1 );
+}
+
+
+char *sys_load_file( const char *path, size_t *len ) {
+
+    char *text = NULL;
+    long size;
+    FILE *f = fopen( path, "rb" );
+
+    if( !f ) {
+
+        return NULL;
+    }
+
+    if( !fseek( f, 0, SEEK_END ) && ((size = ftell( f )) > 0)
+        && !fseek( f, 0, SEEK_SET ) && (text = malloc( size )) ) {
+
+        *len = fread( text, 1, size, f );
+    }
+
+    fclose( f );
+    return text;
+}
+
+
+int main( int argc, char **argv ) {
+
+    static char pciname[ 260 ];
+    char *slash;
+    int c, maxbus = LFDK_MAX_PCIBUS - 1;
+
+    // pci.ids is expected next to the program
+    slash = strrchr( argv[ 0 ], '/' );
+    snprintf( pciname, sizeof( pciname ), "%.*spci.ids", slash ? (int)(slash - argv[ 0 ] + 1) : 0, argv[ 0 ] );
+
+    while( (c = getopt( argc, argv, "b:n:h" )) != -1 ) {
+
+        switch( c ) {
+
+            case 'n':
+                snprintf( pciname, sizeof( pciname ), "%s", optarg );
+                break;
+
+            case 'b':
+                maxbus = atoi( optarg );
+                if( (maxbus >= 0) && (maxbus < LFDK_MAX_PCIBUS) ) {
+
+                    break;
+                }
+                /* fall through */
+
+            default:
+                printf( LFDK_VERTEXT"\n"LFDK_COPYRIGHT );
+                printf( "Usage: "LFDK_PROGNAME" [-h] [-n pci.ids] [-b 255]\n" );
+                return 1;
+        }
+    }
+
+    map_selector = __dpmi_allocate_ldt_descriptors( 1 );
+    if( (map_selector == -1) || __dpmi_set_segment_limit( map_selector, MAP_SIZE - 1 ) ) {
+
+        printf( "No DPMI selector available\n" );
+        return 1;
+    }
+
+    x86_find_ecam( 0 );
+
+    textmode( C80 );
+    _setcursortype( _NOCURSOR );
+
+    lfdk_run( pciname, maxbus );
+
+    textmode( C80 );
+    _setcursortype( _NORMALCURSOR );
+    printf( LFDK_VERTEXT"\n"LFDK_COPYRIGHT );
+
+    return 0;
+}

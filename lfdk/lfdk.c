@@ -3,6 +3,7 @@
  * File: lfdk.c
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -14,362 +15,123 @@
  * GNU General Public License for more details.
  *
  */
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <fcntl.h>
-#include <sys/ioctl.h>
-#include <sys/io.h>
-#include <time.h>
-
-#include <ncurses.h>
-#include <panel.h>
-
-#include "../lfdd/lfdd.h"
+#include "hal.h"
 #include "lfdk.h"
 
 
-static BasePanel BaseScreen;
+enum {
+
+    PCI_FUNC,
+    MEM_SPACE_FUNC,
+    IO_SPACE_FUNC,
+    CMOS_SPACE_FUNC
+};
 
 
-int x = 0, y = 0;
-int curr_index = 0, last_index;
-int input = 0;
-unsigned int counter = 0;
-int ibuf;
-char wbuf;
-int func = PCI_DEVICE_FUNC;
-int maxpcibus = 255;
-char pciname[ LFDK_MAX_PATH ];
-char enter_mem = 0;
+static void base_screen( void ) {
 
+    tui_clear( 0, 0, 1, 80, WHITE_RED );
+    tui_text( 0, 0, WHITE_RED, "Linux Firmware Debug Kit "LFDK_VERSION );
+    tui_text( 0, 48, WHITE_RED, "Merck Hung <merckhung@gmail.com>" );
 
-void PrintBaseScreen( void );
+    tui_clear( 1, 0, 22, 80, WHITE_BLUE );
 
-extern int ScanPCIDevice( int );
-extern void ClearPCIScreen( void );
-extern void ClearMemScreen( void );
-extern void ClearIOScreen( void );
-extern void ClearCmosScreen( void );
-extern void ClearPCILScreen( void );
-extern void PrintPCIScreen( int );
-extern void PrintPCILScreen( void );
-extern void PrintMemScreen( int );
-extern void PrintIOScreen( int );
-extern void PrintCmosScreen( int );
+    tui_clear( 23, 0, 1, 80, BLACK_WHITE );
+    tui_text( 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)emory (I)O CM(O)S" );
 
-static void usage( void ) {
-
-    fprintf( stderr, "\n"LFDK_VERTEXT"\n" );
-	fprintf( stderr, "Copyright (C) 2006 - 2010, Merck Hung <merckhung@gmail.com>\n" );
-	fprintf( stderr, "Copyright (C) 2015 - 2024, Denir Li <denir.li@gmail.com>\n" );
-    fprintf( stderr, "Usage: "LFDK_PROGNAME" [-h] [-d /dev/lfdd] [-n ./pci.ids] [-b 255]\n" );
-    fprintf( stderr, "\t-n\tFilename of PCI Name Database, default is /usr/share/misc/pci.ids\n" );
-    fprintf( stderr, "\t-d\tDevice name of Linux Firmware Debug Driver, default is /dev/lfdd\n" );
-    fprintf( stderr, "\t-b\tMaximum PCI Bus number to scan, default is 255\n" );
-    fprintf( stderr, "\t-h\tprint this message.\n");
-    fprintf( stderr, "\n");
+    tui_clear( 24, 0, 1, 80, 0x07 );
 }
 
 
-void InitColorPairs( void ) {
+static void clock( void ) {
 
-    init_pair( WHITE_RED, COLOR_WHITE, COLOR_RED );
-    init_pair( WHITE_BLUE, COLOR_WHITE, COLOR_BLUE );
-    init_pair( BLACK_WHITE, COLOR_BLACK, COLOR_WHITE ); 
-    init_pair( CYAN_BLUE, COLOR_CYAN, COLOR_BLUE );
-    init_pair( RED_BLUE, COLOR_RED, COLOR_BLUE );
-    init_pair( YELLOW_BLUE, COLOR_YELLOW, COLOR_BLUE );
-    init_pair( BLACK_GREEN, COLOR_BLACK, COLOR_GREEN );
-    init_pair( BLACK_YELLOW, COLOR_BLACK, COLOR_YELLOW );
-    init_pair( YELLOW_RED, COLOR_YELLOW, COLOR_RED );
-    init_pair( YELLOW_BLACK, COLOR_YELLOW, COLOR_BLACK );
-    init_pair( WHITE_YELLOW, COLOR_WHITE, COLOR_YELLOW );
+    int hour, min, sec, col;
+
+    sys_time( &hour, &min, &sec );
+    col = tui_dec2( 23, 71, BLACK_WHITE, hour );
+    col = tui_text( 23, col, BLACK_WHITE, ":" );
+    col = tui_dec2( 23, col, BLACK_WHITE, min );
+    col = tui_text( 23, col, BLACK_WHITE, ":" );
+    tui_dec2( 23, col, BLACK_WHITE, sec );
 }
 
 
-void PrintBaseScreen( void ) {
+int lfdk_run( const char *pciids, int maxbus ) {
 
+    int key, failed, func = PCI_FUNC;
 
-    //
-    // Background Color
-    //
-    PrintWin( BaseScreen, bg, 23, 80, 0, 0, WHITE_BLUE, "" );
+    base_screen();
+    tui_flush();
 
+    if( pci_scan( maxbus ) ) {
 
-    //
-    // Base Screen
-    //
-    PrintWin( BaseScreen, logo, 1, 80, 0, 0, WHITE_RED, "Linux Firmware Debug Kit "LFDK_VERSION );
-    PrintWin( BaseScreen, copyright, 1, 32, 0, 48, WHITE_RED, "Merck Hung <merckhung@gmail.com>" );
-    PrintWin( BaseScreen, help, 1, 80, 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)emory (I)O CM(O)S" );
-
-
-    update_panels();
-    doupdate();
-}
-
-
-int main( int argc, char **argv ) {
-
-    char c, device[ LFDK_MAX_PATH ];
-    int i, fd, orig_fl, ret;
-
-    struct tm *nowtime;
-    time_t timer;
-    int last_sec;
-
-
-    //
-    // Initialize & set default value
-    //
-    strncpy( device, LFDD_DEFAULT_PATH, LFDK_MAX_PATH );
-    strncpy( pciname, LFDK_DEFAULT_PCINAME, LFDK_MAX_PATH );
-
-
-    while( (c = getopt( argc, argv, "b:n:d:h" )) != EOF ) {
-
-        switch( c ) {
-        
-
-            //
-            // Change default path of device
-            //
-            case 'd' :
-
-                strncpy( device, optarg, LFDK_MAX_PATH );
-                break;
-
-            //
-            // Change default path of PCI name database
-            //
-            case 'n' :
-
-                strncpy( pciname, optarg, LFDK_MAX_PATH );
-                break;
-
-            case 'b' :
-
-                maxpcibus = atoi( optarg );
-                if( maxpcibus >= LFDK_MAX_PCIBUS ) {
-                
-                    fprintf( stderr, "Maximum PCI Bus value must be less than %d\n", LFDK_MAX_PCIBUS );
-                    return 1;
-                }
-                break;
-
-            case 'v' :
-                break;
-
-            case 'h' :
-            default:
-                usage();
-                return 1;
-        }
-    }
-
-
-    //
-    // Start communicate with LFDD I/O control driver
-	//
-    fd = open( device, O_RDWR );
-    if( fd < 0 ) {
-
-        fprintf( stderr, "Cannot open device: %s\n", device );
         return 1;
     }
+    pci_names( pciids );
+
+    for( ; ; ) {
+
+        key = con_getkey();
 
 
-	//
-    // Enable IO Permission
-	//
-    if( ioperm( LFDK_CMOS_IO_START, LFDK_CMOS_IO_END, 1 ) ) {
+        //
+        // Major function switch key binding
+        //
+        switch( key ) {
 
-        fprintf( stderr, "Failed to Execute ioperm()\n" );
-		close( fd );
-		return 1;
+            case 'q':
+            case 'Q':
+                return 0;
+
+            case 'p':
+            case 'P':
+                func = PCI_FUNC;
+                pci_show_device = 0;
+                break;
+
+            case 'm':
+            case 'M':
+                func = MEM_SPACE_FUNC;
+                mem_enter();
+                break;
+
+            case 'i':
+            case 'I':
+                func = IO_SPACE_FUNC;
+                io_enter();
+                break;
+
+            case 'o':
+            case 'O':
+                func = CMOS_SPACE_FUNC;
+                break;
+
+            default:
+                goto draw;
+        }
+
+        // A value typed for one space must not end up in another
+        hex_edit.input = 0;
+        key = HKEY_NONE;
+
+draw:
+        base_screen();
+        clock();
+
+        switch( func ) {
+
+            case MEM_SPACE_FUNC:    failed = mem_screen( key );     break;
+            case IO_SPACE_FUNC:     failed = io_screen( key );      break;
+            case CMOS_SPACE_FUNC:   failed = cmos_screen( key );    break;
+            default:                failed = pci_screen( key );     break;
+        }
+
+        if( failed ) {
+
+            return 1;
+        }
+
+        tui_flush();
+        sys_idle();
     }
-
-
-    //
-    // Ncurse start
-    //
-    initscr();
-    start_color();
-    cbreak();
-    noecho();
-    nodelay( stdscr, 1 );
-    keypad( stdscr, 1 );
-    curs_set( 0 );
-
-
-    //
-    // Initialize color pairs for later use
-    //
-    InitColorPairs();
-
-
-    //
-    // Prepare Base Screen
-    //
-    PrintBaseScreen();
-
-
-    //
-    // Scan PCI devices
-    //
-    ret=ScanPCIDevice( fd );
-
-    if(ret==0)
-    {
-		for( ; ; ) {
-
-
-			ibuf = getch();
-			if( (ibuf == 'q') || (ibuf == 'Q') ) {
-
-				//
-				// Exit when ESC pressed
-				//
-				break;
-			}
-
-
-			//
-			// Major function switch key binding
-			//
-			if( (ibuf == 'p') || (ibuf == 'P') ) {
-
-				func = PCI_LIST_FUNC;
-				ClearPCIScreen();
-				ClearMemScreen();
-				ClearIOScreen();
-				ClearCmosScreen();
-				continue;
-			}
-			else if( (ibuf == 'm') || (ibuf == 'M') ) {
-
-				enter_mem = 1;
-				func = MEM_SPACE_FUNC;
-				ClearPCIScreen();
-				ClearPCILScreen();
-				ClearIOScreen();
-				ClearCmosScreen();
-				continue;
-			}
-			else if( (ibuf == 'i') || (ibuf == 'I') ) {
-
-				enter_mem = 1;
-				func = IO_SPACE_FUNC;
-				ClearPCIScreen();
-				ClearPCILScreen();
-				ClearMemScreen();
-				ClearCmosScreen();
-				continue;
-			}
-			else if( (ibuf == 'o') || (ibuf == 'O') ) {
-
-				enter_mem = 1;
-				func = CMOS_SPACE_FUNC;
-				ClearPCIScreen();
-				ClearPCILScreen();
-				ClearMemScreen();
-				ClearIOScreen();
-				continue;
-			}
-	/*
-			else if( ibuf == '2' ) {
-
-				enter_mem = 1;
-				func = I2C_SPACE_FUNC;
-				ClearPCIScreen();
-				ClearPCILScreen();
-				ClearMemScreen();
-				ClearIOScreen();
-				ClearCmosScreen();
-				continue;
-			}
-	*/
-
-
-			//
-			// Update timer
-			//
-			time( &timer );
-			nowtime = localtime( &timer );
-			last_sec = nowtime->tm_sec;
-
-
-			// Skip redundant update of timer
-			if( last_sec == nowtime->tm_sec ) {
-
-				PrintFixedWin( BaseScreen, time, 1, 8, 23, 71, BLACK_WHITE, "%2.2d:%2.2d:%2.2d", nowtime->tm_hour, nowtime->tm_min,  nowtime->tm_sec );
-			}
-
-
-			//
-			// Major Functions
-			//
-			switch( func ) {
-
-				case PCI_DEVICE_FUNC:
-
-					PrintPCIScreen( fd );
-					break;
-
-				case PCI_LIST_FUNC:
-
-					PrintPCILScreen();
-					break;
-
-				case MEM_SPACE_FUNC:
-
-					PrintMemScreen( fd );
-					break;
-
-				case IO_SPACE_FUNC:
-
-					PrintIOScreen( fd );
-					break;
-
-				case CMOS_SPACE_FUNC:
-
-					PrintCmosScreen( fd );
-					break;
-
-				case I2C_SPACE_FUNC:
-
-					PrintCmosScreen( fd );
-					break;
-
-				default:
-					break;
-			}
-
-
-			//
-			// Refresh Screen
-			//
-			update_panels();
-			doupdate();
-
-
-			usleep( 1000 );
-		}
-    }
-
-    endwin();
-    close( fd );
-
-
-    fprintf( stderr, "\n" );
-    usage();
-
-
-    return 0;
 }
-
-

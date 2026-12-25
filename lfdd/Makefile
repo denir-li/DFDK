@@ -1,8 +1,9 @@
 CONFIG_LFDD=m
 
 obj-$(CONFIG_LFDD) := lfdd_drv.o
-lfdd_drv-objs := libpci_x86.o libpcie_x86.o libmem.o libio.o libi2c_ich.o lfdd.o
-EXTRA_CFLAGS += -DLFDD_DEBUG
+lfdd_drv-objs := libpci_x86.o libmem.o libio.o libi2c_ich.o lfdd.o
+# make LFDD_DEBUG=1 for debug messages
+ccflags-$(if $(LFDD_DEBUG),y) += -DLFDD_DEBUG
 
 KERNELDIR ?= /lib/modules/$(shell uname -r)/build
 

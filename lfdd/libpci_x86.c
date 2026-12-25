@@ -3,6 +3,7 @@
  * File: libpci_x86.c
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -15,22 +16,9 @@
  *
  */
 #include <linux/module.h>
-#include <linux/init.h>
-#include <linux/errno.h>
-#include <linux/miscdevice.h>
-#include <linux/fcntl.h>
-#include <linux/proc_fs.h>
-
-#include <linux/delay.h>
-
+#include <linux/pci.h>
+#include <linux/spinlock.h>
 #include <asm/io.h>
-#include <asm/irq.h>
-#include <asm/uaccess.h>
-
-#include <linux/version.h>
-#if LINUX_VERSION_CODE < KERNEL_VERSION(3, 4, 0)
-#include <asm/system.h>
-#endif
 
 #include "lfdd.h"
 
@@ -38,220 +26,145 @@
 extern spinlock_t lfdd_lock;
 
 
-unsigned int lfdd_cal_pci_addr( unsigned char bus, unsigned char dev, unsigned char fun, unsigned char reg ) {
+/*
+ * Buses the kernel knows are accessed through the PCI core. That shares the
+ * kernel's own lock (0xCF8/0xCFC is a stateful register pair) and reaches the
+ * PCIe extended space through ECAM. Any other bus falls back to 0xCF8/0xCFC,
+ * which covers the first 256 bytes only.
+ */
+static struct pci_bus *lfdd_find_bus( unsigned char bus ) {
 
-    unsigned int addr = 0;
-
-    addr |= (bus & 0xff);
-
-    addr <<= 5;
-    addr |= (dev & 0x1f);
-
-    addr <<= 3;
-    addr |= (fun & 0x07);
-
-    addr <<= 8;
-    addr |= 0x80000000;
-
-    addr |= reg;
-
-    return addr;
+    return pci_find_bus( 0, bus );
 }
 
 
-unsigned char lfdd_pci_read_byte( unsigned int addr ) {
+static unsigned int lfdd_conf1_addr( unsigned char bus, unsigned char dev, unsigned char fun, unsigned int reg ) {
 
-    unsigned long flags;
-    unsigned int orig_idx;
-    unsigned int value;
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    // Save original PCI address
-    orig_idx = inl( LFDD_PCI_ADDR_PORT );
-
-    // Write new address
-    outl( addr & 0xfffffffc, LFDD_PCI_ADDR_PORT );
-
-    // Read Value in byte
-    value = inl( LFDD_PCI_DATA_PORT );
-
-    // Restore original PCI address
-    outl( orig_idx, LFDD_PCI_ADDR_PORT );
-
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-
-    value >>= ((addr & 0x03) * 8);
-
-    return (value & 0xff);
+    return 0x80000000 | (bus << 16) | ((dev & 0x1f) << 11) | ((fun & 0x07) << 8) | (reg & 0xfc);
 }
 
 
-unsigned short int lfdd_pci_read_word( unsigned int addr ) {
+static unsigned int lfdd_all_ones( int size ) {
 
-    unsigned long flags;
-    unsigned int orig_idx;
-    unsigned int value;
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    // Save original PCI address
-    orig_idx = inl( LFDD_PCI_ADDR_PORT );
-
-    // Write new address
-    outl( addr & 0xfffffffc, LFDD_PCI_ADDR_PORT );
-
-    // Read Value in byte
-    value = inl( LFDD_PCI_DATA_PORT );
-
-    // Restore original PCI address
-    outl( orig_idx, LFDD_PCI_ADDR_PORT );
-
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-
-    value >>= ((addr & 0x03) * 8);
-
-    return (value & 0xffff);
+    return 0xffffffff >> (32 - size * 8);
 }
 
 
-unsigned int lfdd_pci_read_dword( unsigned int addr ) {
+unsigned int lfdd_pci_read( unsigned char bus, unsigned char dev, unsigned char fun, unsigned int reg, int size ) {
 
+    struct pci_bus *pbus = lfdd_find_bus( bus );
+    unsigned int devfn = PCI_DEVFN( dev & 0x1f, fun & 0x07 );
+    unsigned int value = 0xffffffff, orig_idx;
     unsigned long flags;
-    unsigned int orig_idx;
-    unsigned int value;
+    u16 word;
+    u8 byte;
+
+    if( (reg + size > 4096) || (reg & (size - 1)) ) {
+
+        return lfdd_all_ones( size );
+    }
+
+    if( pbus ) {
+
+        switch( size ) {
+
+            case 1:
+                return pci_bus_read_config_byte( pbus, devfn, reg, &byte ) ? 0xff : byte;
+            case 2:
+                return pci_bus_read_config_word( pbus, devfn, reg, &word ) ? 0xffff : word;
+            default:
+                return pci_bus_read_config_dword( pbus, devfn, reg, &value ) ? 0xffffffff : value;
+        }
+    }
+
+    if( reg > 0xff ) {
+
+        return lfdd_all_ones( size );
+    }
 
     spin_lock_irqsave( &lfdd_lock, flags );
 
-    // Save original PCI address
     orig_idx = inl( LFDD_PCI_ADDR_PORT );
+    outl( lfdd_conf1_addr( bus, dev, fun, reg ), LFDD_PCI_ADDR_PORT );
 
-    // Write new address
-    outl( addr & 0xfffffffc, LFDD_PCI_ADDR_PORT );
+    switch( size ) {
 
-    // Read Value in byte
-    value = inl( LFDD_PCI_DATA_PORT );
+        case 1:     value = inb( LFDD_PCI_DATA_PORT + (reg & 3) );  break;
+        case 2:     value = inw( LFDD_PCI_DATA_PORT + (reg & 2) );  break;
+        default:    value = inl( LFDD_PCI_DATA_PORT );              break;
+    }
 
-    // Restore original PCI address
     outl( orig_idx, LFDD_PCI_ADDR_PORT );
 
     spin_unlock_irqrestore( &lfdd_lock, flags );
-
     return value;
 }
 
 
-void lfdd_pci_write_byte( unsigned int value, unsigned int addr ) {
+/*
+ * Writes exactly the requested bytes. Writing back the whole dword would
+ * also clear write-1-to-clear bits next to them, such as PCI Status when
+ * only PCI Command is changed.
+ */
+int lfdd_pci_write( unsigned char bus, unsigned char dev, unsigned char fun, unsigned int reg, unsigned int value, int size ) {
 
-    unsigned long flags;
+    struct pci_bus *pbus = lfdd_find_bus( bus );
+    unsigned int devfn = PCI_DEVFN( dev & 0x1f, fun & 0x07 );
     unsigned int orig_idx;
-    unsigned int temp;
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    // Save original PCI address
-    orig_idx = inl( LFDD_PCI_ADDR_PORT );
-
-    // Write new address
-    outl( addr & 0xfffffffc, LFDD_PCI_ADDR_PORT );
-
-    temp = inl( LFDD_PCI_DATA_PORT );
-
-    value = (value & 0xff) << ((addr & 0x03) * 8);
-    temp &= ~(0x000000ff << ((addr & 0x03) * 8));
-    temp |= value;
-
-    // Write new Value
-    outl( temp, LFDD_PCI_DATA_PORT );
-
-    // Restore original PCI address
-    outl( orig_idx, LFDD_PCI_ADDR_PORT );
-
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-}
-
-
-void lfdd_pci_write_word( unsigned int value, unsigned int addr ) {
-
     unsigned long flags;
-    unsigned int orig_idx;
-    unsigned int temp;
+    int ret;
 
-    spin_lock_irqsave( &lfdd_lock, flags );
+    if( (reg + size > 4096) || (reg & (size - 1)) ) {
 
-    // Save original PCI address
-    orig_idx = inl( LFDD_PCI_ADDR_PORT );
-
-    // Write new address
-    outl( addr & 0xfffffffc, LFDD_PCI_ADDR_PORT );
-
-    temp = inl( LFDD_PCI_DATA_PORT );
-
-    value = (value & 0xffff) << ((addr & 0x02) * 16);
-    temp &= ~(0x0000ffff << ((addr & 0x02) * 16));
-    temp |= value;
-
-    // Write new Value
-    outl( temp, LFDD_PCI_DATA_PORT );
-
-    // Restore original PCI address
-    outl( orig_idx, LFDD_PCI_ADDR_PORT );
-
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-}
-
-
-void lfdd_pci_write_dword( unsigned int value, unsigned int addr ) {
-
-    unsigned long flags;
-    unsigned int orig_idx;
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    // Save original PCI address
-    orig_idx = inl( LFDD_PCI_ADDR_PORT );
-
-    // Write new address
-    outl( addr, LFDD_PCI_ADDR_PORT );
-
-    // Write Value in byte
-    outl( value, LFDD_PCI_DATA_PORT );
-
-    // Restore original PCI address
-    outl( orig_idx, LFDD_PCI_ADDR_PORT );
-
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-}
-
-
-void lfdd_pci_read_256byte( struct lfdd_pci_t *ppci ) { 
-
-    unsigned long flags;
-    unsigned int orig_idx;
-    int i, value;
-    unsigned int addr = lfdd_cal_pci_addr( ppci->bus, ppci->dev, ppci->fun, ppci->reg );
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    // Save original PCI address
-    orig_idx = inl( LFDD_PCI_ADDR_PORT );
-
-    // Read Values
-    for( i = 0 ; i < LFDD_MASSBUF_SIZE ; i += 4 ) {
-
-        outl( addr + i, LFDD_PCI_ADDR_PORT );
-        value = inl( LFDD_PCI_DATA_PORT );
-
-        ppci->mass_buf[ i ]     = (unsigned char) value        & 0xff;
-        ppci->mass_buf[ i + 1 ] = (unsigned char)(value >> 8 ) & 0xff;
-        ppci->mass_buf[ i + 2 ] = (unsigned char)(value >> 16) & 0xff;
-        ppci->mass_buf[ i + 3 ] = (unsigned char)(value >> 24) & 0xff;
+        return -EINVAL;
     }
 
-    // Restore original PCI address
+    if( pbus ) {
+
+        switch( size ) {
+
+            case 1:     ret = pci_bus_write_config_byte( pbus, devfn, reg, value );     break;
+            case 2:     ret = pci_bus_write_config_word( pbus, devfn, reg, value );     break;
+            default:    ret = pci_bus_write_config_dword( pbus, devfn, reg, value );    break;
+        }
+        return ret ? -EIO : 0;
+    }
+
+    if( reg > 0xff ) {
+
+        return -EINVAL;
+    }
+
+    spin_lock_irqsave( &lfdd_lock, flags );
+
+    orig_idx = inl( LFDD_PCI_ADDR_PORT );
+    outl( lfdd_conf1_addr( bus, dev, fun, reg ), LFDD_PCI_ADDR_PORT );
+
+    switch( size ) {
+
+        case 1:     outb( value, LFDD_PCI_DATA_PORT + (reg & 3) );  break;
+        case 2:     outw( value, LFDD_PCI_DATA_PORT + (reg & 2) );  break;
+        default:    outl( value, LFDD_PCI_DATA_PORT );              break;
+    }
+
     outl( orig_idx, LFDD_PCI_ADDR_PORT );
 
     spin_unlock_irqrestore( &lfdd_lock, flags );
+    return 0;
 }
 
 
+void lfdd_pci_read_mass( unsigned char bus, unsigned char dev, unsigned char fun, unsigned int reg, unsigned char *buf ) {
+
+    unsigned int i, value;
+
+    reg &= ~0x03;
+    for( i = 0 ; i < LFDD_MASSBUF_SIZE ; i += 4 ) {
+
+        value = lfdd_pci_read( bus, dev, fun, reg + i, 4 );
+        buf[ i ]     = value;
+        buf[ i + 1 ] = value >> 8;
+        buf[ i + 2 ] = value >> 16;
+        buf[ i + 3 ] = value >> 24;
+    }
+}

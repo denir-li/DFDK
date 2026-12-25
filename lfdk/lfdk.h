@@ -3,6 +3,7 @@
  * File: lfdk.h
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -14,182 +15,104 @@
  * GNU General Public License for more details.
  *
  */
-#define LFDK_VERSION            "2.0.4"
+#ifndef LFDK_H
+#define LFDK_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define LFDK_VERSION            "2.1.0"
 #define LFDK_PROGNAME           "lfdk"
 #define LFDK_VERTEXT            LFDK_PROGNAME" version "LFDK_VERSION", Linux Firmware Debug Kit"
-#define LFDK_MAX_PCIBUF         200
-#define LFDK_MAX_PATH           40
-#define LFDK_MAX_PCIBUS			256
-#define LFDK_MAX_READBUF        512
-#define LFDK_DEFAULT_PCINAME    "/usr/share/misc/pci.ids"
+#define LFDK_COPYRIGHT          "Copyright (C) 2006 - 2010, Merck Hung <merckhung@gmail.com>\n" \
+                                "Copyright (C) 2015 - 2026, Denir Li <denir.li@gmail.com>\n"
+#define LFDK_MAX_PCIDEV         1024
+#define LFDK_MAX_PCIBUS         256
 #define LFDK_MAX_PCINAME        75
-#define LFDK_BYTE_PER_LINE		16
-
-#define LFDK_CMOS_RANGE_BYTES	256
-#define LFDK_CMOS_IO_START		0x70
-#define LFDK_CMOS_IO_END		0x72
-#define LFDK_CMOS_ADDR_PORT		0x70
-#define LFDK_CMOS_DATA_PORT		0x71
-#define LFDK_MEM_DEV			"/dev/mem"
+#define LFDK_BYTE_PER_LINE      16
 
 
-#define LFDD_IOCTL( FDESC, IOCTL_CMD, DATA ) {              \
-                                                            \
-    if( ioctl( FDESC, IOCTL_CMD, &DATA ) ) {                \
-                                                            \
-        endwin();                                           \
-        fprintf( stderr, "Cannot execute command\n\n" );    \
-        exit( 1 );                                          \
-    }                                                       \
-}
-
-
-#define PrintWin( RESRC, NAME, LINE, COLUMN, X, Y, COLORPAIR, FORMAT, ARGS... ) {   \
-                                                                                    \
-    RESRC.NAME = newwin( LINE, COLUMN, X, Y );                                      \
-    RESRC.p_##NAME = new_panel( RESRC.NAME );                                       \
-    wbkgd( RESRC.NAME, COLOR_PAIR( COLORPAIR ) );                                   \
-    wattrset( RESRC.NAME, COLOR_PAIR( COLORPAIR ) | A_BOLD );                       \
-    wprintw( RESRC.NAME, FORMAT, ##ARGS );                                          \
-    wattrset( RESRC.NAME, A_NORMAL );                                               \
-}
-
-
-#define PrintFixedWin( RESRC, NAME, LINE, COLUMN, X, Y, COLORPAIR, FORMAT, ARGS... ) {  \
-                                                                                        \
-    if( !RESRC.NAME ) {                                                                 \
-                                                                                        \
-        RESRC.NAME = newwin( LINE, COLUMN, X, Y );                                      \
-        RESRC.p_##NAME = new_panel( RESRC.NAME );                                       \
-    }                                                                                   \
-    wbkgd( RESRC.NAME, COLOR_PAIR( COLORPAIR ) );                                       \
-    wattrset( RESRC.NAME, COLOR_PAIR( COLORPAIR ) | A_BOLD );                           \
-    mvwprintw( RESRC.NAME, 0, 0, FORMAT, ##ARGS );                                      \
-    wattrset( RESRC.NAME, A_NORMAL );                                                   \
-}
-
-
-#define DestroyWin( RESRC, NAME ) {     \
-                                        \
-    if( RESRC.p_##NAME ) {              \
-                                        \
-        del_panel( RESRC.p_##NAME );    \
-        RESRC.p_##NAME = NULL;          \
-    }                                   \
-                                        \
-    if( RESRC.NAME ) {                  \
-                                        \
-        delwin( RESRC.NAME );           \
-        RESRC.NAME = NULL;              \
-    }                                   \
-}
-
-
+/* PC text attributes: background << 4 | foreground */
 enum {
 
-    PCI_DEVICE_FUNC = 1,
-    PCI_LIST_FUNC,
-    MEM_SPACE_FUNC,
-    IO_SPACE_FUNC,
-	CMOS_SPACE_FUNC,
-	I2C_SPACE_FUNC,
-};
-
-
-enum {
-
-    WHITE_RED = 1,
-    WHITE_BLUE,
-    BLACK_WHITE,
-    CYAN_BLUE,
-    RED_BLUE,
-    YELLOW_BLUE,
-    BLACK_GREEN,
-    BLACK_YELLOW,
-    YELLOW_RED,
-    YELLOW_BLACK,
-    WHITE_YELLOW
+    WHITE_RED       = 0x4f,
+    WHITE_BLUE      = 0x1f,
+    BLACK_WHITE     = 0x78,
+    CYAN_BLUE       = 0x1b,
+    RED_BLUE        = 0x1c,
+    YELLOW_BLUE     = 0x1e,
+    BLACK_GREEN     = 0x28,
+    BLACK_YELLOW    = 0x68,
+    YELLOW_RED      = 0x4e,
+    YELLOW_BLACK    = 0x0e
 };
 
 
 typedef struct {
 
-    PANEL   *p_bg;
-    PANEL   *p_logo;
-    PANEL   *p_copyright;
-    PANEL   *p_help;
-    PANEL   *p_time;
-
-    WINDOW  *bg;
-    WINDOW  *logo;
-    WINDOW  *copyright;
-    WINDOW  *help;
-    WINDOW  *time;
-
-} BasePanel;
-
-
-typedef struct {
-
-    PANEL *p_ven;
-    PANEL *p_dev;
-    PANEL *p_offset;
-    PANEL *p_info;
-    PANEL *p_rtitle;
-    PANEL *p_value;
-
-    WINDOW *ven;
-    WINDOW *dev;
-    WINDOW *offset;
-    WINDOW *info;
-    WINDOW *rtitle;
-    WINDOW *value;
-
-} PCIPanel;
-
-
-typedef struct {
-
-    PANEL *p_title;
-    PANEL *p_devname;
-    PANEL *p_vendev;
-    PANEL *p_scan;
-    PANEL *p_error;
-
-    WINDOW *title;
-    WINDOW *devname;
-    WINDOW *vendev;
-    WINDOW *scan;
-    WINDOW *error;
-
-} PCILPanel;
-
-
-typedef struct {
-
-    PANEL *p_offset;
-    PANEL *p_info;
-    PANEL *p_value;
-    PANEL *p_ascii;
-
-    WINDOW *offset;
-    WINDOW *info;
-    WINDOW *value;
-    WINDOW *ascii;
-
-} MemPanel;
-
-
-typedef struct {
-
-    unsigned short int      venid;
-    unsigned short int      devid;
-    unsigned char           bus;
-    unsigned char           dev;
-    unsigned char           fun;
-    unsigned char           ventxt[ LFDK_MAX_PCINAME + 1 ];
-    unsigned char           devtxt[ LFDK_MAX_PCINAME + 1 ];
+    uint16_t    venid;
+    uint16_t    devid;
+    uint8_t     bus;
+    uint8_t     dev;
+    uint8_t     fun;
+    char        ventxt[ LFDK_MAX_PCINAME + 1 ];
+    char        devtxt[ LFDK_MAX_PCINAME + 1 ];
 
 } PCIData;
 
 
+/* tui.c: 80x25 cell buffer. Text is clipped at the right border. */
+#define TUI_ROWS    25
+#define TUI_COLS    80
+void tui_clear( int row, int col, int height, int width, unsigned char attr );
+int  tui_text( int row, int col, unsigned char attr, const char *text );
+int  tui_textn( int row, int col, unsigned char attr, const char *text, int max );
+int  tui_hex( int row, int col, unsigned char attr, uint64_t value, int digits );
+int  tui_dec2( int row, int col, unsigned char attr, int value );
+void tui_flush( void );
+
+
+/* hexview.c: 16x16 byte editor shared by all four spaces */
+typedef struct {
+
+    int             row;        /* cursor                       */
+    int             col;
+    int             input;      /* a new value is being typed   */
+    unsigned char   value;      /* that value                   */
+
+} HexEdit;
+
+extern HexEdit hex_edit;
+
+int  hex_digit( int key );                  /* 0 - 15, or -1            */
+int  hex_blink( void );                     /* attribute for input      */
+int  hex_key( int key );                    /* 1: write hex_edit.value  */
+void hex_offsets( int base );
+void hex_bytes( const uint8_t *buf );
+void hex_ascii( const uint8_t *buf );
+
+
+/* pciids.c */
+void pciids_lookup( const char *text, size_t len, PCIData *list, int count );
+
+
+/* screen_pci.c, screen_mem.c: draw one frame, nonzero if the HAL failed */
+extern int pci_show_device;
+int pci_scan( int maxbus );
+void pci_names( const char *path );
+int pci_screen( int key );
+
+void mem_enter( void );
+int mem_screen( int key );
+void io_enter( void );
+int io_screen( int key );
+int cmos_screen( int key );
+
+
+/*
+ * lfdk.c: the whole program. The platform must be open, and closes itself
+ * afterwards. Returns nonzero if a hardware access failed.
+ */
+int lfdk_run( const char *pciids, int maxbus );
+
+#endif

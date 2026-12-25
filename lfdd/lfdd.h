@@ -14,7 +14,7 @@
  * GNU General Public License for more details.
  *
  */
-#define LFDD_VERSION            "2.0.3"
+#define LFDD_VERSION            "2.1.0"
 
 
 #define LFDD_DEFAULT_PATH       "/dev/lfdd"
@@ -80,23 +80,28 @@ struct lfdd_pci_t {
 };
 
 
+/* PCIe: reg covers the whole 4KB extended configuration space */
 struct lfdd_pcie_t {
 
     unsigned char   bus;
     unsigned char   dev;
     unsigned char   fun;
-    unsigned char   reg;
+    unsigned char   pad;
+    unsigned short  reg;
+    unsigned short  pad2;
 
     unsigned int    buf;
     unsigned char   mass_buf[ LFDD_MASSBUF_SIZE ];
 };
 
 
+/* 64-bit address; explicit padding keeps the layout equal on 32/64-bit */
 struct lfdd_mem_t {
 
-    unsigned int    addr;
+    unsigned long long  addr;
 
     unsigned int    buf;
+    unsigned int    pad;
     unsigned char   mass_buf[ LFDD_MASSBUF_SIZE ];
 };
 
@@ -128,30 +133,16 @@ struct lfdd_i2c_t {
 
 
 #ifdef __KERNEL__
-unsigned char lfdd_io_read_byte( unsigned int addr );
-void lfdd_io_write_byte( unsigned char value, unsigned int addr );
-unsigned short lfdd_io_read_word( unsigned int addr );
-void lfdd_io_write_word( unsigned short value, unsigned int addr );
-unsigned int lfdd_io_read_dword( unsigned int addr );
-void lfdd_io_write_dword( unsigned int value, unsigned int addr );
+/* size is 1, 2 or 4 */
+unsigned int lfdd_io_read( unsigned int addr, int size );
+void lfdd_io_write( unsigned int value, unsigned int addr, int size );
 void lfdd_io_read_256byte( struct lfdd_io_t *pio );
 
-unsigned char lfdd_mem_read_byte( unsigned int addr );
-unsigned short int lfdd_mem_read_word( unsigned int addr );
-unsigned int lfdd_mem_read_dword( unsigned int addr );
-void lfdd_mem_write_byte( unsigned int value, unsigned int addr );
-void lfdd_mem_write_word( unsigned int value, unsigned int addr );
-void lfdd_mem_write_dword( unsigned int value, unsigned int addr );
+unsigned int lfdd_mem_read( unsigned long long addr, int size );
+int lfdd_mem_write( unsigned int value, unsigned long long addr, int size );
 void lfdd_mem_read_256byte( struct lfdd_mem_t *pmem );
 
-unsigned int lfdd_cal_pci_addr( unsigned char bus, unsigned char dev, unsigned char fun, unsigned char reg );
-unsigned char lfdd_pci_read_byte( unsigned int addr );
-unsigned short int lfdd_pci_read_word( unsigned int addr );
-unsigned int lfdd_pci_read_dword( unsigned int addr );
-void lfdd_pci_write_byte( unsigned int value, unsigned int addr );
-void lfdd_pci_write_word( unsigned int value, unsigned int addr );
-void lfdd_pci_write_dword( unsigned int value, unsigned int addr );
-void lfdd_pci_read_256byte( struct lfdd_pci_t *ppci );
+unsigned int lfdd_pci_read( unsigned char bus, unsigned char dev, unsigned char fun, unsigned int reg, int size );
+int lfdd_pci_write( unsigned char bus, unsigned char dev, unsigned char fun, unsigned int reg, unsigned int value, int size );
+void lfdd_pci_read_mass( unsigned char bus, unsigned char dev, unsigned char fun, unsigned int reg, unsigned char *buf );
 #endif
-
-

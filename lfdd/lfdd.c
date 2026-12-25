@@ -3,6 +3,7 @@
  * File: lfdd.c
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -17,223 +18,145 @@
 #include <linux/module.h>
 #include <linux/init.h>
 #include <linux/errno.h>
+#include <linux/fs.h>
 #include <linux/miscdevice.h>
-#include <linux/fcntl.h>
-#include <linux/proc_fs.h>
-
-#include <linux/delay.h>
-
-#include <asm/io.h>
-#include <asm/irq.h>
-#include <asm/uaccess.h>
-
-#include <linux/version.h>
-#if LINUX_VERSION_CODE > KERNEL_VERSION(4, 12, 0)
+#include <linux/spinlock.h>
 #include <linux/uaccess.h>
-#endif
-#if LINUX_VERSION_CODE < KERNEL_VERSION(3, 4, 0)
-#include <asm/system.h>
-#endif
 
 #include "lfdd.h"
 
 
-#define LFDD_PCI_READ( RFUNC, DATA ) {                                                  \
-                                                                                        \
-    if( copy_from_user( &DATA, argp, sizeof( DATA ) ) ) {                               \
-                                                                                        \
-        return -EFAULT;                                                                 \
-    }                                                                                   \
-                                                                                        \
-    DATA.buf = RFUNC( lfdd_cal_pci_addr( DATA.bus, DATA.dev, DATA.fun, DATA.reg ) );    \
-                                                                                        \
-    return copy_to_user( argp, &DATA, sizeof( DATA ) );                                 \
+#define LFDD_GET( DATA )                                                \
+    if( copy_from_user( &DATA, argp, sizeof( DATA ) ) ) return -EFAULT
+
+#define LFDD_PUT( DATA )                                                \
+    return copy_to_user( argp, &DATA, sizeof( DATA ) ) ? -EFAULT : 0
+
+
+DEFINE_SPINLOCK( lfdd_lock );
+
+
+// Commands come in byte, word, dword order
+static int lfdd_size( unsigned int cmd, unsigned int first ) {
+
+    return 1 << (cmd - first);
 }
 
 
-#define LFDD_PCI_WRITE( WFUNC, DATA ) {                                                 \
-                                                                                        \
-    if( copy_from_user( &DATA, argp, sizeof( DATA ) ) ) {                               \
-                                                                                        \
-        return -EFAULT;                                                                 \
-    }                                                                                   \
-                                                                                        \
-    WFUNC( DATA.buf, lfdd_cal_pci_addr( DATA.bus, DATA.dev, DATA.fun, DATA.reg ) );     \
-    return 0;                                                                           \
-}
+static long lfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg ) {
 
+    union {
 
-#define LFDD_MEM_READ( RFUNC, DATA ) {                      \
-                                                            \
-    if( copy_from_user( &DATA, argp, sizeof( DATA ) ) ) {   \
-                                                            \
-        return -EFAULT;                                     \
-    }                                                       \
-                                                            \
-    DATA.buf = RFUNC( DATA.addr );                          \
-                                                            \
-    return copy_to_user( argp, &DATA, sizeof( DATA ) );     \
-}
-
-
-#define LFDD_MEM_WRITE( WFUNC, DATA ) {                     \
-                                                            \
-    if( copy_from_user( &DATA, argp, sizeof( DATA ) ) ) {   \
-                                                            \
-        return -EFAULT;                                     \
-    }                                                       \
-                                                            \
-    WFUNC( DATA.buf, DATA.addr );                           \
-    return 0;                                               \
-}
-
-
-spinlock_t lfdd_lock;
-
-
-static int lfdd_open( struct inode *inode, struct file *file ) {
-    
-    return 0;
-}
-
-
-static int lfdd_release( struct inode *inode, struct file *file ) {
-
-    return 0;
-}
-
-
-static long lfdd_ioctl( struct file *file
-                            , unsigned int cmd, unsigned long arg ) {
-
-    struct lfdd_pci_t lfdd_pci_data;
-    struct lfdd_mem_t lfdd_mem_data;
-    struct lfdd_io_t lfdd_io_dd_data;
+        struct lfdd_pci_t   pci;
+        struct lfdd_pcie_t  pcie;
+        struct lfdd_mem_t   mem;
+        struct lfdd_io_t    io;
+    } d;
     void __user *argp = (void __user *)arg;
 
-	printk( KERN_INFO "C1\n" );
+    DBGPRINT( "cmd %u\n", cmd );
 
     switch( cmd ) {
 
-    
+
         //
         // PCI Functions
         //
-        case LFDD_PCI_READ_256BYTE:
-
-			printk( KERN_INFO "C3\n" );
-            if( copy_from_user( &lfdd_pci_data, argp, sizeof( struct lfdd_pci_t ) ) ) {
-
-				printk( KERN_INFO "C2\n" );
-                return -EFAULT;
-            }
-
-            memset( lfdd_pci_data.mass_buf, 0, LFDD_MASSBUF_SIZE );
-            lfdd_pci_read_256byte( &lfdd_pci_data );
-
-            return copy_to_user( argp, &lfdd_pci_data, sizeof( struct lfdd_pci_t ) );
-
         case LFDD_PCI_READ_BYTE:
-			printk( KERN_INFO "C4\n" );
-            LFDD_PCI_READ( lfdd_pci_read_byte, lfdd_pci_data );
-
         case LFDD_PCI_READ_WORD:
-			printk( KERN_INFO "C5\n" );
-            LFDD_PCI_READ( lfdd_pci_read_word, lfdd_pci_data );
-
         case LFDD_PCI_READ_DWORD:
-			printk( KERN_INFO "C6\n" );
-            LFDD_PCI_READ( lfdd_pci_read_dword, lfdd_pci_data );
+            LFDD_GET( d.pci );
+            d.pci.buf = lfdd_pci_read( d.pci.bus, d.pci.dev, d.pci.fun, d.pci.reg, lfdd_size( cmd, LFDD_PCI_READ_BYTE ) );
+            LFDD_PUT( d.pci );
 
         case LFDD_PCI_WRITE_BYTE:
-			printk( KERN_INFO "C7\n" );
-            LFDD_PCI_WRITE( lfdd_pci_write_byte, lfdd_pci_data );
-
         case LFDD_PCI_WRITE_WORD:
-			printk( KERN_INFO "C8\n" );
-            LFDD_PCI_WRITE( lfdd_pci_write_word, lfdd_pci_data );
-
         case LFDD_PCI_WRITE_DWORD:
-			printk( KERN_INFO "C9\n" );
-            LFDD_PCI_WRITE( lfdd_pci_write_dword, lfdd_pci_data );        
+            LFDD_GET( d.pci );
+            return lfdd_pci_write( d.pci.bus, d.pci.dev, d.pci.fun, d.pci.reg, d.pci.buf, lfdd_size( cmd, LFDD_PCI_WRITE_BYTE ) );
+
+        case LFDD_PCI_READ_256BYTE:
+            LFDD_GET( d.pci );
+            lfdd_pci_read_mass( d.pci.bus, d.pci.dev, d.pci.fun, 0, d.pci.mass_buf );
+            LFDD_PUT( d.pci );
+
+
+        //
+        // PCIe Functions, 4KB configuration space
+        //
+        case LFDD_PCIE_READ_BYTE:
+        case LFDD_PCIE_READ_WORD:
+        case LFDD_PCIE_READ_DWORD:
+            LFDD_GET( d.pcie );
+            d.pcie.buf = lfdd_pci_read( d.pcie.bus, d.pcie.dev, d.pcie.fun, d.pcie.reg, lfdd_size( cmd, LFDD_PCIE_READ_BYTE ) );
+            LFDD_PUT( d.pcie );
+
+        case LFDD_PCIE_WRITE_BYTE:
+        case LFDD_PCIE_WRITE_WORD:
+        case LFDD_PCIE_WRITE_DWORD:
+            LFDD_GET( d.pcie );
+            return lfdd_pci_write( d.pcie.bus, d.pcie.dev, d.pcie.fun, d.pcie.reg, d.pcie.buf, lfdd_size( cmd, LFDD_PCIE_WRITE_BYTE ) );
+
+        case LFDD_PCIE_READ_256BYTE:
+            LFDD_GET( d.pcie );
+            lfdd_pci_read_mass( d.pcie.bus, d.pcie.dev, d.pcie.fun, d.pcie.reg, d.pcie.mass_buf );
+            LFDD_PUT( d.pcie );
 
 
         //
         // Memory Functions
         //
-        case LFDD_MEM_READ_256BYTE:
-
-			printk( KERN_INFO "C10\n" );
-            if( copy_from_user( &lfdd_mem_data, argp, sizeof( struct lfdd_mem_t ) ) ) {
-
-				printk( KERN_INFO "C11\n" );
-                return -EFAULT;
-            }
-
-            memset( lfdd_mem_data.mass_buf, 0, LFDD_MASSBUF_SIZE );
-            lfdd_mem_read_256byte( &lfdd_mem_data );
-
-			printk( KERN_INFO "C12\n" );
-            return copy_to_user( argp, &lfdd_mem_data, sizeof( struct lfdd_mem_t ) );
-
         case LFDD_MEM_READ_BYTE:
-			printk( KERN_INFO "C13\n" );
-            LFDD_MEM_READ( lfdd_mem_read_byte, lfdd_mem_data );
-
         case LFDD_MEM_READ_WORD:
-			printk( KERN_INFO "C14\n" );
-            LFDD_MEM_READ( lfdd_mem_read_word, lfdd_mem_data );
-
         case LFDD_MEM_READ_DWORD:
-            LFDD_MEM_READ( lfdd_mem_read_dword, lfdd_mem_data );
+            LFDD_GET( d.mem );
+            d.mem.buf = lfdd_mem_read( d.mem.addr, lfdd_size( cmd, LFDD_MEM_READ_BYTE ) );
+            LFDD_PUT( d.mem );
 
         case LFDD_MEM_WRITE_BYTE:
-            LFDD_MEM_WRITE( lfdd_mem_write_byte, lfdd_mem_data );
-
         case LFDD_MEM_WRITE_WORD:
-            LFDD_MEM_WRITE( lfdd_mem_write_word, lfdd_mem_data );
-
         case LFDD_MEM_WRITE_DWORD:
-            LFDD_MEM_WRITE( lfdd_mem_write_dword, lfdd_mem_data );        
+            LFDD_GET( d.mem );
+            return lfdd_mem_write( d.mem.buf, d.mem.addr, lfdd_size( cmd, LFDD_MEM_WRITE_BYTE ) );
+
+        case LFDD_MEM_READ_256BYTE:
+            LFDD_GET( d.mem );
+            lfdd_mem_read_256byte( &d.mem );
+            LFDD_PUT( d.mem );
 
 
         //
         // IO Functions
         //
-        case LFDD_IO_READ_256BYTE:
-
-			printk( KERN_INFO "C15\n" );
-            if( copy_from_user( &lfdd_io_dd_data, argp, sizeof( struct lfdd_io_t ) ) ) {
-
-				printk( KERN_INFO "C16\n" );
-                return -EFAULT;
-            }
-
-            memset( lfdd_io_dd_data.mass_buf, 0, LFDD_MASSBUF_SIZE );
-            lfdd_io_read_256byte( &lfdd_io_dd_data );
-
-            return copy_to_user( argp, &lfdd_io_dd_data, sizeof( struct lfdd_io_t ) );
+        case LFDD_IO_READ_BYTE:
+        case LFDD_IO_READ_WORD:
+        case LFDD_IO_READ_DWORD:
+            LFDD_GET( d.io );
+            d.io.buf = lfdd_io_read( d.io.addr, lfdd_size( cmd, LFDD_IO_READ_BYTE ) );
+            LFDD_PUT( d.io );
 
         case LFDD_IO_WRITE_BYTE:
-            LFDD_MEM_WRITE( lfdd_io_write_byte, lfdd_io_dd_data );
+        case LFDD_IO_WRITE_WORD:
+        case LFDD_IO_WRITE_DWORD:
+            LFDD_GET( d.io );
+            lfdd_io_write( d.io.buf, d.io.addr, lfdd_size( cmd, LFDD_IO_WRITE_BYTE ) );
+            return 0;
 
-        case LFDD_IO_READ_BYTE:
-            LFDD_MEM_READ( lfdd_io_read_byte, lfdd_io_dd_data );
-
+        case LFDD_IO_READ_256BYTE:
+            LFDD_GET( d.io );
+            lfdd_io_read_256byte( &d.io );
+            LFDD_PUT( d.io );
     }
 
-	printk( KERN_INFO "C17\n" );
     return -EINVAL;
 }
 
 
-static struct file_operations lfdd_fops = {
+static const struct file_operations lfdd_fops = {
 
-    .owner      =   THIS_MODULE,
-	.unlocked_ioctl = lfdd_ioctl,
-    .compat_ioctl =   lfdd_ioctl,
-    .open       =   lfdd_open,
-    .release    =   lfdd_release,
+    .owner          =   THIS_MODULE,
+    .unlocked_ioctl =   lfdd_ioctl,
+    .compat_ioctl   =   lfdd_ioctl,
 };
 
 
@@ -249,24 +172,16 @@ static int __init lfdd_init( void ) {
 
     int ret;
 
-
     printk( KERN_INFO "lfdd: Linux Firmware Debug Driver Version %s\n", LFDD_VERSION );
 
-
-	// Register character device
+    // Register character device
     ret = misc_register( &lfdd_dev );
     if( ret < 0 ) {
 
-        DBGPRINT( "register lfdd driver failed.\n" );
-        return ret;
+        printk( KERN_ERR "lfdd: cannot register device (%d)\n", ret );
     }
 
-
-	// Initialize spin lock
-	spin_lock_init( &lfdd_lock );
-
-
-    return 0;
+    return ret;
 }
 
 
@@ -283,5 +198,3 @@ module_exit( lfdd_exit );
 MODULE_AUTHOR( "Merck Hung <merckhung@gmail.com>" );
 MODULE_DESCRIPTION( "Linux Firmware Debug I/O Control Driver" );
 MODULE_LICENSE( "GPL" );
-
-

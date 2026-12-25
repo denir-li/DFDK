@@ -3,6 +3,7 @@
  * File: libmem.c
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -15,210 +16,183 @@
  *
  */
 #include <linux/module.h>
-#include <linux/init.h>
-#include <linux/errno.h>
-#include <linux/miscdevice.h>
-#include <linux/fcntl.h>
-#include <linux/proc_fs.h>
-
-#include <linux/delay.h>
-
-#include <asm/io.h>
-#include <asm/irq.h>
-#include <asm/uaccess.h>
-
 #include <linux/version.h>
-#if LINUX_VERSION_CODE < KERNEL_VERSION(3, 4, 0)
-#include <asm/system.h>
-#endif
-
-#include <linux/highmem.h>
+#include <linux/mm.h>
+#include <linux/io.h>
+#include <linux/string.h>
+#include <asm/io.h>
+#include <asm/processor.h>
 
 #include "lfdd.h"
 
 
-extern spinlock_t lfdd_lock;
+/*
+ * One mapped piece of physical memory, never crossing a page.
+ *
+ * System RAM is reached through the kernel's direct mapping. Everything else
+ * (MMIO, ROM, ACPI, holes) needs a mapping of its own: being below
+ * high_memory does not mean an address is mapped, as the PCI hole sits below
+ * the end of RAM on machines with more than about 3GB.
+ */
+struct lfdd_map {
+
+    void __iomem    *io;    /* ioremap()ed, or NULL             */
+    void            *ram;   /* direct mapping / memremap()ed    */
+    int             remapped;
+};
 
 
-unsigned char lfdd_mem_read_byte( unsigned int addr ) {
+static int lfdd_map( struct lfdd_map *m, unsigned long long addr, unsigned int len ) {
 
-    unsigned char __iomem *phymem;
-    unsigned int value;
+    memset( m, 0, sizeof( *m ) );
 
-    // Check the range of physical address
-    if( ((0xffffffff - addr) <= LFDD_MASSBUF_SIZE) 
-        || ((addr + LFDD_MASSBUF_SIZE) >= virt_to_phys( high_memory )) ) {
+    if( addr >> boot_cpu_data.x86_phys_bits ) {
 
-        return 0xff;
+        return -EINVAL;
     }
 
-    // Map physical memory address
-    phymem = phys_to_virt( addr );
-    value = *phymem;
-    phymem = NULL;
+    if( page_is_ram( addr >> PAGE_SHIFT ) ) {
 
-    return (value & 0xff);
+#ifdef CONFIG_HIGHMEM
+        if( addr + len > virt_to_phys( high_memory ) ) {
+
+            return -EINVAL;
+        }
+#endif
+        m->ram = phys_to_virt( addr );
+        return 0;
+    }
+
+    m->io = ioremap( addr, len );
+    if( m->io ) {
+
+        return 0;
+    }
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
+    // Firmware tables may already be mapped write-back by the kernel
+    m->ram = memremap( addr, len, MEMREMAP_WB );
+    m->remapped = 1;
+#endif
+    return m->ram ? 0 : -ENOMEM;
 }
 
 
-unsigned short int lfdd_mem_read_word( unsigned int addr ) {
+static void lfdd_unmap( struct lfdd_map *m ) {
 
-    unsigned short int __iomem *phymem;
-    unsigned int value;
+    if( m->io ) {
 
-    // Check the range of physical address
-    if( ((0xffffffff - addr) <= LFDD_MASSBUF_SIZE) 
-        || ((addr + LFDD_MASSBUF_SIZE) >= virt_to_phys( high_memory )) ) {
-
-        return 0xff;
+        iounmap( m->io );
     }
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
+    else if( m->remapped ) {
 
-    // Map physical memory address
-    phymem = phys_to_virt( addr );
-    value = *phymem;
-    phymem = NULL;
-
-    return (value & 0xffff);
+        memunmap( m->ram );
+    }
+#endif
 }
 
 
-unsigned int lfdd_mem_read_dword( unsigned int addr ) {
+static int lfdd_cross_page( unsigned long long addr, int size ) {
 
-    unsigned int __iomem *phymem;
-    unsigned int value;
+    return ((addr & (PAGE_SIZE - 1)) + size) > PAGE_SIZE;
+}
 
-    // Check the range of physical address
-    if( ((0xffffffff - addr) <= LFDD_MASSBUF_SIZE) 
-        || ((addr + LFDD_MASSBUF_SIZE) >= virt_to_phys( high_memory )) ) {
 
-        return 0xff;
+unsigned int lfdd_mem_read( unsigned long long addr, int size ) {
+
+    struct lfdd_map m;
+    unsigned int value = 0xffffffff >> (32 - size * 8);
+
+    if( lfdd_cross_page( addr, size ) || lfdd_map( &m, addr, size ) ) {
+
+        return value;
     }
 
-    // Map physical memory address
-    phymem = phys_to_virt( addr );
-    value = *phymem;
-    phymem = NULL;
+    switch( size ) {
 
+        case 1:
+            value = m.io ? readb( m.io ) : *(volatile unsigned char *)m.ram;
+            break;
+        case 2:
+            value = m.io ? readw( m.io ) : *(volatile unsigned short *)m.ram;
+            break;
+        default:
+            value = m.io ? readl( m.io ) : *(volatile unsigned int *)m.ram;
+            break;
+    }
+
+    lfdd_unmap( &m );
     return value;
 }
 
 
-void lfdd_mem_write_byte( unsigned int value, unsigned int addr ) {
+int lfdd_mem_write( unsigned int value, unsigned long long addr, int size ) {
 
-    unsigned long flags;
-    unsigned char __iomem *phymem;
-    unsigned int temp;
+    struct lfdd_map m;
+    int ret;
 
-    // Check the range of physical address
-    if( ((0xffffffff - addr) <= LFDD_MASSBUF_SIZE) 
-        || ((addr + LFDD_MASSBUF_SIZE) >= virt_to_phys( high_memory )) ) {
+    if( lfdd_cross_page( addr, size ) ) {
 
-        return;
+        return -EINVAL;
     }
 
-    // Map physical memory address
-    phymem = phys_to_virt( addr );
+    ret = lfdd_map( &m, addr, size );
+    if( ret ) {
 
-    spin_lock_irqsave( &lfdd_lock, flags );
-    temp = *phymem;
-    temp &= ~0xff;
-    temp |= (unsigned char)(value & 0xff);
-    *phymem = (unsigned int)temp;
-    spin_unlock_irqrestore( &lfdd_lock, flags );
+        return ret;
+    }
 
-    phymem = NULL;
+    switch( size ) {
+
+        case 1:
+            if( m.io )  writeb( value, m.io );
+            else        *(volatile unsigned char *)m.ram = value;
+            break;
+        case 2:
+            if( m.io )  writew( value, m.io );
+            else        *(volatile unsigned short *)m.ram = value;
+            break;
+        default:
+            if( m.io )  writel( value, m.io );
+            else        *(volatile unsigned int *)m.ram = value;
+            break;
+    }
+
+    lfdd_unmap( &m );
+    return 0;
 }
 
 
-void lfdd_mem_write_word( unsigned int value, unsigned int addr ) {
+void lfdd_mem_read_256byte( struct lfdd_mem_t *pmem ) {
 
-    unsigned long flags;
-    unsigned short int __iomem *phymem;
-    unsigned int temp;
+    struct lfdd_map m;
+    unsigned int done, len, i;
+    unsigned long long addr;
 
-    // Check the range of physical address
-    if( ((0xffffffff - addr) <= LFDD_MASSBUF_SIZE) 
-        || ((addr + LFDD_MASSBUF_SIZE) >= virt_to_phys( high_memory )) ) {
+    memset( pmem->mass_buf, 0xff, LFDD_MASSBUF_SIZE );
 
-        return;
-    }
+    // At most two pieces, split at the page boundary
+    for( done = 0 ; done < LFDD_MASSBUF_SIZE ; done += len ) {
 
-    // Map physical memory address
-    phymem = phys_to_virt( addr );
+        addr = pmem->addr + done;
+        len = PAGE_SIZE - (addr & (PAGE_SIZE - 1));
+        if( len > LFDD_MASSBUF_SIZE - done ) {
 
-    spin_lock_irqsave( &lfdd_lock, flags );
-    temp = *phymem;
-    temp &= ~0xffff;
-    temp |= (unsigned char)(value & 0xffff);
-    *phymem = temp;
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-
-    phymem = NULL;
-}
-
-
-void lfdd_mem_write_dword( unsigned int value, unsigned int addr ) {
-
-    unsigned long flags;
-    unsigned int __iomem *phymem;
-
-    // Check the range of physical address
-    if( ((0xffffffff - addr) <= LFDD_MASSBUF_SIZE) 
-        || ((addr + LFDD_MASSBUF_SIZE) >= virt_to_phys( high_memory )) ) {
-
-        return;
-    }
-
-    // Map physical memory address
-    phymem = phys_to_virt( addr );
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-    *phymem = value;
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-
-    phymem = NULL;
-}
-
-
-void lfdd_mem_read_256byte( struct lfdd_mem_t *pmem ) { 
-
-    unsigned char __iomem *phymem;
-    void __iomem *virtmem, *p;
-    int i;
-
-    // Check the range of physical address
-    if( ((0xffffffff - pmem->addr) <= LFDD_MASSBUF_SIZE) 
-        || ((pmem->addr + LFDD_MASSBUF_SIZE) >= virt_to_phys( high_memory )) ) {
-
-        virtmem = ioremap( pmem->addr, LFDD_MASSBUF_SIZE );
-
-        if( virtmem ) {
-
-            p = virtmem;
-            for( i = 0 ; i < LFDD_MASSBUF_SIZE ; i++, p++ ) {
-
-                pmem->mass_buf[ i ] = readb( p );
-            }
-            iounmap( virtmem );
-        }
-        else {
-
-            memset( pmem->mass_buf, 0xff, LFDD_MASSBUF_SIZE );
-        }
-    }
-    else {
-    
-        // Map physical memory address
-        phymem = phys_to_virt( pmem->addr );
-
-        // Read LFDD_MASSBUF_SIZE bytes
-        for( i = 0 ; i < LFDD_MASSBUF_SIZE ; i++ ) {
-
-            pmem->mass_buf[ i ] = *(phymem + i);
+            len = LFDD_MASSBUF_SIZE - done;
         }
 
-        phymem = NULL;
+        if( lfdd_map( &m, addr, len ) ) {
+
+            continue;
+        }
+
+        for( i = 0 ; i < len ; i++ ) {
+
+            pmem->mass_buf[ done + i ] = m.io ? readb( m.io + i )
+                                              : ((volatile unsigned char *)m.ram)[ i ];
+        }
+
+        lfdd_unmap( &m );
     }
 }
-
-

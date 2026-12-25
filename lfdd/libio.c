@@ -3,6 +3,7 @@
  * File: libio.c
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -15,24 +16,8 @@
  *
  */
 #include <linux/module.h>
-#include <linux/init.h>
-#include <linux/errno.h>
-#include <linux/miscdevice.h>
-#include <linux/fcntl.h>
-#include <linux/proc_fs.h>
-
-#include <linux/delay.h>
-
+#include <linux/spinlock.h>
 #include <asm/io.h>
-#include <asm/irq.h>
-#include <asm/uaccess.h>
-
-#include <linux/version.h>
-#if LINUX_VERSION_CODE < KERNEL_VERSION(3, 4, 0)
-#include <asm/system.h>
-#endif
-
-#include <linux/highmem.h>
 
 #include "lfdd.h"
 
@@ -40,100 +25,50 @@
 extern spinlock_t lfdd_lock;
 
 
-unsigned char lfdd_io_read_byte( unsigned int addr ) {
-
-    unsigned long flags;
-    unsigned char value;
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    value = inb( addr );
-
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-
-    return value;
-}
-
-
-unsigned short lfdd_io_read_word( unsigned int addr ) {
-
-    unsigned long flags;
-    unsigned short value;
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    value = inw( addr );
-
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-
-    return value;
-}
-
-
-unsigned int lfdd_io_read_dword( unsigned int addr ) {
+unsigned int lfdd_io_read( unsigned int addr, int size ) {
 
     unsigned long flags;
     unsigned int value;
 
+    addr &= 0xffff;
     spin_lock_irqsave( &lfdd_lock, flags );
 
-    value = inl( addr );
+    switch( size ) {
+
+        case 1:     value = inb( addr );    break;
+        case 2:     value = inw( addr );    break;
+        default:    value = inl( addr );    break;
+    }
 
     spin_unlock_irqrestore( &lfdd_lock, flags );
-
     return value;
 }
 
 
-void lfdd_io_write_byte( unsigned char value, unsigned int addr ) {
+void lfdd_io_write( unsigned int value, unsigned int addr, int size ) {
 
     unsigned long flags;
 
+    addr &= 0xffff;
     spin_lock_irqsave( &lfdd_lock, flags );
 
-    outb( value, addr );
+    switch( size ) {
 
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-}
-
-
-void lfdd_io_write_word( unsigned short value, unsigned int addr ) {
-
-    unsigned long flags;
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    outw( value, addr );
-
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-}
-
-
-void lfdd_io_write_dword( unsigned int value, unsigned int addr ) {
-
-    unsigned long flags;
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    outl( value, addr );
-
-    spin_unlock_irqrestore( &lfdd_lock, flags );
-}
-
-
-void lfdd_io_read_256byte( struct lfdd_io_t *pio ) { 
-
-    int i;
-    unsigned long flags;
-
-    spin_lock_irqsave( &lfdd_lock, flags );
-
-    for( i = 0 ; i < LFDD_MASSBUF_SIZE ; i++ ) {
-    
-        pio->mass_buf[ i ] = inb( pio->addr + i );
+        case 1:     outb( value, addr );    break;
+        case 2:     outw( value, addr );    break;
+        default:    outl( value, addr );    break;
     }
 
     spin_unlock_irqrestore( &lfdd_lock, flags );
 }
 
 
+void lfdd_io_read_256byte( struct lfdd_io_t *pio ) {
+
+    int i;
+
+    for( i = 0 ; i < LFDD_MASSBUF_SIZE ; i++ ) {
+
+        pio->mass_buf[ i ] = lfdd_io_read( pio->addr + i, 1 );
+    }
+}
