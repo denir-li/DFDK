@@ -9,3 +9,5 @@ modules.order
 lfdk/lfdk
 lfdk/lfdk.exe
 lfdk/lfdk.efi
+lfdk/lfdk-freebsd
+lfdk/lfdk-haiku

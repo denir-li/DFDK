@@ -1,4 +1,6 @@
 # Linux (default):  make
+# FreeBSD:          make freebsd  (on FreeBSD)
+# Haiku x86_64:     make haiku    (on Haiku, needs ncurses6_devel)
 # DOS (DJGPP):      make dos
 # UEFI x64:         make uefi     (needs gnu-efi headers and MinGW-w64)
 #
@@ -8,6 +10,8 @@ CROSS_COMPILE	=
 CC		=   $(CROSS_COMPILE)gcc
 CFLAGS		=   -O2 -g -Wall -Wextra
 LDLIBS		=   -lncurses
+BSD_CC		=   cc
+HAIKU_INC	=   /boot/system/develop/headers/ncurses
 
 DOS_CC		=   i586-pc-msdosdjgpp-gcc
 DOS_CFLAGS	=   -O2 -Wall -Wextra
@@ -20,22 +24,35 @@ EFI_CFLAGS	=   -O2 -Wall -Wextra -ffreestanding -fshort-wchar -fno-stack-protect
 EFI_LDFLAGS	=   -nostdlib -shared -Wl,-Bsymbolic -Wl,--subsystem,10 -Wl,-e,efi_main
 
 CORE		=   lfdk.c tui.c hexview.c pciids.c screen_pci.c screen_mem.c
-HDRS		=   lfdk.h hal.h ../lfdd/lfdd.h x86/x86.h
+HDRS		=   lfdk.h hal.h ../lfdd/lfdd.h x86/x86.h posix/posix.h haiku/poke.h
+
+LINUX_SRC	=   posix/curses.c linux/hal.c x86/cmos.c
+FREEBSD_SRC	=   posix/curses.c freebsd/hal.c x86/io.c x86/cmos.c
+HAIKU_SRC	=   posix/curses.c haiku/hal.c x86/io.c x86/cmos.c x86/ecam.c
+BARE_SRC	=   x86/x86.c x86/ecam.c x86/io.c x86/cmos.c
 
 all: lfdk
+freebsd: lfdk-freebsd
+haiku: lfdk-haiku
 dos: lfdk.exe
 uefi: lfdk.efi
 
-lfdk: $(CORE) linux/main.c $(HDRS)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(CORE) linux/main.c $(LDLIBS)
+lfdk: $(CORE) $(LINUX_SRC) $(HDRS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(CORE) $(LINUX_SRC) $(LDLIBS)
 
-lfdk.exe: $(CORE) x86/x86.c dos/main.c $(HDRS)
-	$(DOS_CC) $(DOS_CFLAGS) -s -o $@ $(CORE) x86/x86.c dos/main.c
+lfdk-freebsd: $(CORE) $(FREEBSD_SRC) $(HDRS)
+	$(BSD_CC) $(CFLAGS) $(LDFLAGS) -o $@ $(CORE) $(FREEBSD_SRC) $(LDLIBS)
 
-lfdk.efi: $(CORE) x86/x86.c uefi/main.c $(HDRS)
-	$(EFI_CC) $(EFI_CFLAGS) $(EFI_LDFLAGS) -s -o $@ $(CORE) x86/x86.c uefi/main.c
+lfdk-haiku: $(CORE) $(HAIKU_SRC) $(HDRS)
+	$(CC) $(CFLAGS) -I$(HAIKU_INC) $(LDFLAGS) -o $@ $(CORE) $(HAIKU_SRC) $(LDLIBS)
+
+lfdk.exe: $(CORE) $(BARE_SRC) dos/main.c $(HDRS)
+	$(DOS_CC) $(DOS_CFLAGS) -s -o $@ $(CORE) $(BARE_SRC) dos/main.c
+
+lfdk.efi: $(CORE) $(BARE_SRC) uefi/main.c $(HDRS)
+	$(EFI_CC) $(EFI_CFLAGS) $(EFI_LDFLAGS) -s -o $@ $(CORE) $(BARE_SRC) uefi/main.c
 
 clean:
-	rm -f *.o lfdk lfdk.exe lfdk.efi
+	rm -f *.o lfdk lfdk-freebsd lfdk-haiku lfdk.exe lfdk.efi
 
-.PHONY: all dos uefi clean
+.PHONY: all freebsd haiku dos uefi clean

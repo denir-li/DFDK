@@ -17,8 +17,15 @@ The screens are shared; each platform only provides the functions in `lfdk/hal.h
 | Platform | Build | Needs | Status |
 |---|---|---|---|
 | Linux | `make` | `lfdd_drv.ko` from the same version | tested on kernel 6.8 in QEMU |
+| FreeBSD | `make -C lfdk freebsd` | root, `kern.securelevel` 0 or lower; no driver to build | tested on 14.2 amd64 in QEMU |
+| Haiku | `make -C lfdk haiku` | `pkgman install ncurses6_devel`; uses the system's `poke` driver | tested on R1/beta5 x86_64 in QEMU |
 | UEFI x64 | `make -C lfdk uefi` | `gnu-efi`, `gcc-mingw-w64-x86-64` | prototype, tested with OVMF |
 | DOS | `make -C lfdk dos` | DJGPP; CWSDPMI.EXE or another DPMI host to run | prototype, compiles, not yet run |
+
+FreeBSD reads `pci.ids` from the `pciids` package, or else `pci_vendors` from the base system.
+Haiku looks for `pci.ids` in the current directory (`-n` names another file); start the
+program in `lfdk/` to use the copy there. The PCIe extended configuration space on Haiku
+needs a BIOS boot: it is found through the ACPI tables in the BIOS area.
 
 UEFI looks for `pci.ids` in the root of the volume it was started from, DOS in the directory of `lfdk.exe`.
 

@@ -16,9 +16,11 @@
  *
  */
 /*
- * Direct hardware access for platforms running at full privilege, without
- * a driver. x86.c implements hal_* on top of the phys_* functions, which
- * the platform provides.
+ * Direct hardware access. Parts, each used by the platforms that need it:
+ *   io.c, cmos.c   port access, with I/O privilege
+ *   ecam.c         PCIe extended configuration space
+ *   x86.c          PCI and memory for platforms without an OS
+ * ecam.c and x86.c use the phys_* functions, which the platform provides.
  */
 #ifndef LFDK_X86_H
 #define LFDK_X86_H
@@ -35,6 +37,9 @@ void phys_write8( uint64_t addr, uint8_t value );
  */
 void x86_find_ecam( uint64_t rsdp );
 int x86_has_ecam( void );
+
+/* Physical address of a register, 0 if it is not reachable through ECAM */
+uint64_t x86_ecam_addr( int bus, int dev, int fun, int reg );
 
 
 static inline uint8_t x86_inb( uint16_t port ) {
