@@ -22,6 +22,7 @@ The screens are shared; each platform only provides the functions in `lfdk/hal.h
 | FreeBSD | `make -C lfdk freebsd` | root, `kern.securelevel` 0 or lower; no driver to build | tested on 14.2 amd64 in QEMU |
 | Haiku | `make -C lfdk haiku` | `pkgman install ncurses6_devel`; uses the system's `poke` driver | tested on R1/beta5 x86_64 in QEMU |
 | UEFI x64 | `make -C lfdk uefi` | `gnu-efi`, `gcc-mingw-w64-x86-64` | prototype, tested with OVMF |
+| BIOS, no OS | `make -C lfdk multiboot` | `gcc` with `-m32`; GRUB or another Multiboot loader | tested with GRUB 2.12 in QEMU |
 | DOS | `make -C lfdk dos` | DJGPP; CWSDPMI.EXE or another DPMI host to run | prototype, compiles, not yet run |
 
 FreeBSD reads `pci.ids` from the `pciids` package, or else `pci_vendors` from the base system.
@@ -65,7 +66,27 @@ menuentry "LFDK" {
 ```
 
 `Q` returns to the GRUB menu. Secure Boot has to be off, unless `lfdk.efi` is signed with
-an enrolled key. This needs a UEFI boot; GRUB in BIOS mode cannot start an EFI program.
+an enrolled key. This needs a UEFI boot, see below for a BIOS.
+
+## Starting from GRUB (BIOS)
+
+Copy `lfdk.elf` and `pci.ids` to `/boot`. If `/boot` is a partition of its own, leave
+`/boot` out of the paths below.
+
+```
+menuentry "LFDK" {
+    search --no-floppy --file --set=root /boot/lfdk.elf
+    multiboot2 /boot/lfdk.elf
+    module2 /boot/pci.ids
+}
+```
+
+It also has a Multiboot 1 header for `multiboot` and `module`.
+
+* It runs without an OS, in VGA text mode. There is no serial console.
+* A USB keyboard needs the legacy USB support of the BIOS.
+* `Q` restarts the computer, as there is no way back to GRUB.
+* Memory above 4GB needs a CPU with PAE.
 
 ## Keys
 

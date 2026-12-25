@@ -3,6 +3,7 @@
 # Haiku x86_64:     make haiku    (on Haiku, needs ncurses6_devel)
 # DOS (DJGPP):      make dos
 # UEFI x64:         make uefi     (needs gnu-efi headers and MinGW-w64)
+# BIOS, from GRUB:  make multiboot
 #
 # hal.h describes what a platform has to provide.
 
@@ -23,6 +24,11 @@ EFI_CFLAGS	=   -O2 -Wall -Wextra -ffreestanding -fshort-wchar -fno-stack-protect
 			-I$(EFI_INC) -I$(EFI_INC)/x86_64
 EFI_LDFLAGS	=   -nostdlib -shared -Wl,-Bsymbolic -Wl,--subsystem,10 -Wl,-e,efi_main
 
+MB_CFLAGS	=   -m32 -march=i386 -mtune=generic -O2 -Wall -Wextra -ffreestanding -fno-pic -fno-stack-protector \
+			-fcf-protection=none -fno-asynchronous-unwind-tables -mno-sse -mno-mmx
+MB_LDFLAGS	=   -m32 -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
+			-Wl,-z,noexecstack -Wl,--no-warn-rwx-segments -Wl,-T,multiboot/link.ld
+
 CORE		=   lfdk.c tui.c hexview.c pciids.c screen_pci.c screen_mem.c
 HDRS		=   lfdk.h hal.h ../lfdd/lfdd.h x86/x86.h posix/posix.h haiku/poke.h linux/direct.h
 
@@ -36,6 +42,7 @@ freebsd: lfdk-freebsd
 haiku: lfdk-haiku
 dos: lfdk.exe
 uefi: lfdk.efi
+multiboot: lfdk.elf
 
 lfdk: $(CORE) $(LINUX_SRC) $(HDRS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(CORE) $(LINUX_SRC) $(LDLIBS)
@@ -52,7 +59,10 @@ lfdk.exe: $(CORE) $(BARE_SRC) dos/main.c $(HDRS)
 lfdk.efi: $(CORE) $(BARE_SRC) uefi/main.c $(HDRS)
 	$(EFI_CC) $(EFI_CFLAGS) $(EFI_LDFLAGS) -s -o $@ $(CORE) $(BARE_SRC) uefi/main.c
 
-clean:
-	rm -f *.o lfdk lfdk-freebsd lfdk-haiku lfdk.exe lfdk.efi
+lfdk.elf: $(CORE) $(BARE_SRC) multiboot/main.c multiboot/start.S multiboot/link.ld $(HDRS)
+	$(CC) $(MB_CFLAGS) $(MB_LDFLAGS) -s -o $@ multiboot/start.S $(CORE) $(BARE_SRC) multiboot/main.c
 
-.PHONY: all freebsd haiku dos uefi clean
+clean:
+	rm -f *.o lfdk lfdk-freebsd lfdk-haiku lfdk.exe lfdk.efi lfdk.elf
+
+.PHONY: all freebsd haiku dos uefi multiboot clean
