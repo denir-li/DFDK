@@ -26,6 +26,13 @@ int hal_io_write( uint16_t port, uint32_t value, int size ) {
 }
 
 
+int hal_io_read8( uint16_t port, uint8_t *value ) {
+
+    *value = x86_inb( port );
+    return 0;
+}
+
+
 int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
 
     int i;

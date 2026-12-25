@@ -19,3 +19,5 @@ lfdk/windows/lfdd.sys
 *.IO
 *.MSR
 CMOS.BIN
+*.VAR
+SMBUS_*.BIN

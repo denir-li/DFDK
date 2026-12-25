@@ -390,6 +390,26 @@ int msr_screen( int key ) {
 }
 
 
+/* By name, in the list of the known ones */
+int msr_find( void ) {
+
+    int i, at = only_known ? top + row : -1;
+
+    for( i = 1 ; i <= KNOWN ; i++ ) {
+
+        if( find_in( known[ (at + i) % KNOWN ].name ) ) {
+
+            only_known = 1;
+            list_goto( (at + i) % KNOWN, KNOWN, ROWS, &top, &row );
+            stale = 0;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+
 /*
  * Saving and comparing, of the known MSRs of this CPU
  */

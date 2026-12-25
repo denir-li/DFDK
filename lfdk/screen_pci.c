@@ -134,6 +134,28 @@ int pci_region( int i, SnapRegion *r ) {
 }
 
 
+int pci_find( void ) {
+
+    PCIData *p;
+    char id[ 12 ];
+    int i, at;
+
+    for( i = 1 ; i <= last_index ; i++ ) {
+
+        at = (curr_index + lightbar + i) % last_index;
+        p = &pci_list[ at ];
+        text_hex( text_add( text_hex( id, p->venid, 4 ), ":" ), p->devid, 4 );
+        if( find_in( p->ventxt ) || find_in( p->devtxt ) || find_in( id ) ) {
+
+            list_goto( at, last_index, ROWS_PER_PAGE, &curr_index, &lightbar );
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+
 void pci_mark( int i, int changed ) {
 
     pci_list[ i ].changed = changed;

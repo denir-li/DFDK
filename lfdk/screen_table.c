@@ -84,20 +84,6 @@ static uint64_t peek_value( uint64_t addr, int size ) {
 }
 
 
-static int same( const char *a, const char *b, int len ) {
-
-    while( len-- ) {
-
-        if( *a++ != *b++ ) {
-
-            return 0;
-        }
-    }
-
-    return 1;
-}
-
-
 static Table *add( uint64_t addr, uint32_t len, const char *name ) {
 
     Table *t;
@@ -151,7 +137,7 @@ static void add_acpi( uint64_t addr ) {
     }
 
     // FACS has no such header. OEM ID, OEM table ID, revision.
-    if( !same( sig, "FACS", 4 ) ) {
+    if( !same_bytes( sig, "FACS", 4 ) ) {
 
         p = t->text;
         for( i = 10 ; i < 24 ; i++ ) {
@@ -167,7 +153,7 @@ static void add_acpi( uint64_t addr ) {
     }
 
     // The fixed table knows two more, with 64-bit addresses if it is long enough
-    if( same( sig, "FACP", 4 ) ) {
+    if( same_bytes( sig, "FACP", 4 ) ) {
 
         next = (len >= 148) ? peek_value( addr + 140, 8 ) : 0;
         add_acpi( next ? next : peek_value( addr + 40, 4 ) );
@@ -185,7 +171,7 @@ static void find_acpi( uint64_t rsdp ) {
     int width = 4;
 
     peek( rsdp, head, sizeof( head ) );
-    if( !same( head, "RSD PTR ", 8 ) ) {
+    if( !same_bytes( head, "RSD PTR ", 8 ) ) {
 
         return;
     }
@@ -204,7 +190,7 @@ static void find_acpi( uint64_t rsdp ) {
     }
 
     peek( root, head, 8 );
-    if( !same( head, (width == 8) ? "XSDT" : "RSDT", 4 ) ) {
+    if( !same_bytes( head, (width == 8) ? "XSDT" : "RSDT", 4 ) ) {
 
         return;
     }
@@ -232,12 +218,12 @@ static void find_smbios( uint64_t entry ) {
     int in_first, n, last;
 
     peek( entry, head, sizeof( head ) );
-    if( same( head, "_SM3_", 5 ) ) {
+    if( same_bytes( head, "_SM3_", 5 ) ) {
 
         max = hal_get( (uint8_t *)head + 12, 4 );
         addr = peek_value( entry + 16, 8 );
     }
-    else if( same( head, "_SM_", 4 ) ) {
+    else if( same_bytes( head, "_SM_", 4 ) ) {
 
         max = hal_get( (uint8_t *)head + 22, 2 );
         addr = hal_get( (uint8_t *)head + 24, 4 );
@@ -337,12 +323,12 @@ static void search( uint64_t *rsdp, uint64_t *smbios ) {
         hal_mem_read_page( addr, page, 1 );
         for( i = 0 ; i < HAL_PAGE_SIZE ; i += 16 ) {
 
-            if( !*rsdp && same( (char *)page + i, "RSD PTR ", 8 ) ) {
+            if( !*rsdp && same_bytes( (char *)page + i, "RSD PTR ", 8 ) ) {
 
                 *rsdp = addr + i;
             }
-            if( (addr >= 0xf0000) && (same( (char *)page + i, "_SM3_", 5 )
-                || (!*smbios && same( (char *)page + i, "_SM_", 4 ))) ) {
+            if( (addr >= 0xf0000) && (same_bytes( (char *)page + i, "_SM3_", 5 )
+                || (!*smbios && same_bytes( (char *)page + i, "_SM_", 4 ))) ) {
 
                 *smbios = addr + i;
             }
@@ -373,6 +359,24 @@ void table_enter( void ) {
 }
 
 
+int table_find( void ) {
+
+    int i, at;
+
+    for( i = 1 ; i <= count ; i++ ) {
+
+        at = (top + bar + i) % count;
+        if( find_in( list[ at ].name ) || find_in( list[ at ].text ) ) {
+
+            list_goto( at, count, ROWS_PER_PAGE, &top, &bar );
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+
 /* Returns nonzero if an entry was chosen, which is then on the memory screen */
 int table_screen( int key ) {
 
@@ -385,23 +389,12 @@ int table_screen( int key ) {
         return 0;
     }
 
-    switch( key ) {
+    if( key == HKEY_ENTER ) {
 
-        case HKEY_UP:       bar--;                  break;
-        case HKEY_DOWN:     bar++;                  break;
-        case HKEY_PGUP:     top -= ROWS_PER_PAGE;   break;
-        case HKEY_PGDN:     top += ROWS_PER_PAGE;   break;
-        case HKEY_ENTER:
-            mem_goto( list[ top + bar ].addr );
-            return 1;
+        mem_goto( list[ top + bar ].addr );
+        return 1;
     }
-
-    // Scroll at the borders, and stay within the list
-    if( bar < 0 )                               { top--;    bar = 0; }
-    if( bar >= ROWS_PER_PAGE )                  { top++;    bar = ROWS_PER_PAGE - 1; }
-    if( top > (count - ROWS_PER_PAGE) )         top = count - ROWS_PER_PAGE;
-    if( top < 0 )                               top = 0;
-    if( (top + bar) >= count )                  bar = count - 1 - top;
+    list_move( key, count, ROWS_PER_PAGE, &top, &bar );
 
     tui_text( 1, 0, BLACK_GREEN, "Name                      Address           Length    Information                 " );
     for( i = 0 ; (i < ROWS_PER_PAGE) && ((top + i) < count) ; i++ ) {
@@ -415,5 +408,6 @@ int table_screen( int key ) {
     }
 
     tui_text( 22, 0, WHITE_BLUE, "Type: Tables    Enter shows it in memory" );
+    snap_view( SNAP_TABLES, 0, 0, 0, 0, 0 );
     return 0;
 }

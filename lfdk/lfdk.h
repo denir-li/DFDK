@@ -78,6 +78,11 @@ void tui_flush( void );
 char *text_add( char *to, const char *text );
 char *text_dec( char *to, int value );
 char *text_hex( char *to, uint64_t value, int digits );
+int  text_length( const char *text );
+int  same_bytes( const void *a, const void *b, int len );
+
+void list_move( int key, int count, int rows, int *top, int *bar );
+void list_goto( int at, int count, int rows, int *top, int *bar );
 
 
 /* hexview.c: 16x16 byte editor shared by all four spaces */
@@ -121,6 +126,7 @@ int pci_screen( int key );
 int pci_offset( void );                     /* of the cursor            */
 void pci_goto( int page );
 void pci_mark( int i, int changed );
+int pci_find( void );
 
 void mem_goto( uint64_t addr );
 void io_goto( uint16_t port );
@@ -140,11 +146,13 @@ void msr_file_name( char *name );
 void msr_save( const char *name );
 void msr_compare( const char *name );
 void msr_next( void );
+int msr_find( void );
 
 
 /* screen_table.c: nonzero from table_screen() means go to the memory screen */
 void table_enter( void );
 int table_screen( int key );
+int table_find( void );
 
 
 /* snapshot.c: saving and comparing */
@@ -156,7 +164,10 @@ enum {
     SNAP_MEM,
     SNAP_IO,
     SNAP_CMOS,
-    SNAP_MSR
+    SNAP_MSR,
+    SNAP_BUFFER,
+    SNAP_VAR_LIST,
+    SNAP_TABLES
 };
 
 typedef struct {
@@ -176,6 +187,38 @@ void snap_device( void );
 int  snap_asking( void );
 void snap_answer( int key );
 void snap_key( int key );
+int  snap_space( void );
+void snap_find( const uint8_t *bytes, int n, int any_case );
+
+
+/* buffer.c: data that was read as a whole */
+#define BUF_SIZE    0x10000
+extern uint8_t buf_data[ BUF_SIZE ];
+void buf_open( int new_id, uint32_t len, const char *new_title, const char *file_name );
+void buf_file_name( char *name );
+void buf_region( SnapRegion *r );
+void buf_read( uint32_t off, uint8_t *to );
+uint32_t buf_offset( void );
+void buf_goto( uint32_t off );
+int  buf_screen( int key );
+
+
+/* screen_var.c, screen_smbus.c */
+void var_enter( void );
+void var_screen( int key );
+int  var_region( int i, SnapRegion *r );
+void var_mark( int i, int mark );
+int  var_find( void );
+void smbus_enter( void );
+void smbus_screen( int key );
+
+
+/* find.c. The *_find functions return nonzero if they moved to a match. */
+int  find_in( const char *text );
+int  find_asking( void );
+void find_answer( int key );
+void find_key( int key );
+void find_draw( void );
 
 
 /*

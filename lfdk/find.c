@@ -1,0 +1,205 @@
+/*
+ * LFDK - Linux Firmware Debug Kit
+ * File: find.c
+ *
+ * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
+ *
+ * This software is licensed under the terms of the GNU General Public
+ * License version 2, as published by the Free Software Foundation, and
+ * may be copied, distributed, and modified under those terms.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ */
+/*
+ * / finds text in the lists, and bytes or text on the other screens. An empty
+ * input goes on with what was looked for before.
+ */
+#include "hal.h"
+#include "lfdk.h"
+
+
+#define MAX_LEN     40
+
+
+static int asking;
+static char typed[ MAX_LEN + 1 ];
+static int count;
+
+static char wanted[ MAX_LEN + 1 ];      /* what was confirmed          */
+static const char *words;               /* the same without the quote  */
+
+
+static char lower( char ch ) {
+
+    return ((ch >= 'A') && (ch <= 'Z')) ? ch + 'a' - 'A' : ch;
+}
+
+
+/* Whether the text has what is looked for in it, in any case */
+int find_in( const char *text ) {
+
+    int i;
+
+    for( ; *text ; text++ ) {
+
+        for( i = 0 ; words[ i ] && (lower( text[ i ] ) == lower( words[ i ] )) ; i++ ) {
+
+        }
+        if( !words[ i ] ) {
+
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+
+/* Pairs of hex digits. Returns the number of bytes, 0 if it is something else. */
+static int parse_hex( const char *text, uint8_t *bytes ) {
+
+    int digits = 0, value;
+
+    for( ; *text ; text++ ) {
+
+        if( *text == ' ' ) {
+
+            continue;
+        }
+        value = hex_digit( *text );
+        if( value < 0 ) {
+
+            return 0;
+        }
+        bytes[ digits / 2 ] = (digits % 2) ? (bytes[ digits / 2 ] << 4) | value : value;
+        digits++;
+    }
+
+    return (digits % 2) ? 0 : digits / 2;
+}
+
+
+static void find( void ) {
+
+    uint8_t bytes[ MAX_LEN ];
+    int space = snap_space();
+    int i, n, found, as_text = 0;
+
+    if( count ) {
+
+        text_add( wanted, typed );
+    }
+
+    words = wanted;
+    if( (wanted[ 0 ] == '\'') || (wanted[ 0 ] == '"') ) {
+
+        as_text = 1;
+        words++;
+    }
+    if( !words[ 0 ] ) {
+
+        return;
+    }
+
+    switch( space ) {
+
+        case SNAP_PCI_LIST:     found = pci_find();     break;
+        case SNAP_TABLES:       found = table_find();   break;
+        case SNAP_MSR:          found = msr_find();     break;
+        case SNAP_VAR_LIST:     found = var_find();     break;
+
+        default:
+            n = as_text ? 0 : parse_hex( words, bytes );
+            if( n ) {
+
+                snap_find( bytes, n, 0 );
+                return;
+            }
+
+            for( i = 0 ; words[ i ] ; i++ ) {
+
+                bytes[ i ] = lower( words[ i ] );
+            }
+            snap_find( bytes, i, 1 );
+            return;
+    }
+
+    if( !found ) {
+
+        lfdk_message( "Not found" );
+    }
+}
+
+
+int find_asking( void ) {
+
+    return asking;
+}
+
+
+/* While find_asking() all keys go here */
+void find_answer( int key ) {
+
+    if( key == HKEY_ENTER ) {
+
+        asking = 0;
+        find();
+    }
+    else if( key == HKEY_ESC ) {
+
+        asking = 0;
+    }
+    else if( (key == HKEY_BACKSPACE) && count ) {
+
+        typed[ --count ] = 0;
+    }
+    else if( (key >= ' ') && (key <= '~') && (count < MAX_LEN) ) {
+
+        typed[ count++ ] = key;
+        typed[ count ] = 0;
+    }
+}
+
+
+void find_key( int key ) {
+
+    if( (key == '/') && (snap_space() != SNAP_NONE) ) {
+
+        asking = 1;
+        count = 0;
+        typed[ 0 ] = 0;
+    }
+}
+
+
+void find_draw( void ) {
+
+    int col, space = snap_space();
+
+    if( !asking ) {
+
+        return;
+    }
+
+    tui_clear( 21, 0, 1, TUI_COLS, WHITE_BLUE );
+    if( (space == SNAP_PCI_LIST) || (space == SNAP_TABLES) || (space == SNAP_MSR) || (space == SNAP_VAR_LIST) ) {
+
+        col = tui_text( 21, 0, YELLOW_RED, "Find: " );
+    }
+    else {
+
+        col = tui_text( 21, 0, YELLOW_RED, "Find hex bytes, or 'text: " );
+    }
+
+    col = tui_text( 21, col, hex_blink(), count ? typed : " " );
+    if( !count && wanted[ 0 ] ) {
+
+        col = tui_text( 21, col, CYAN_BLUE, "  Enter: " );
+        tui_text( 21, col, CYAN_BLUE, wanted );
+    }
+}

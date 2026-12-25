@@ -36,6 +36,7 @@
 #define HAL_CAP_PCIEXT  0x01    /* PCIe 4KB configuration space */
 #define HAL_CAP_MEM64   0x02    /* physical addresses above 4GB */
 #define HAL_CAP_MSR     0x04    /* model specific registers     */
+#define HAL_CAP_VARS    0x08    /* UEFI variables               */
 unsigned int hal_caps( void );
 const char *hal_error( void );
 
@@ -65,6 +66,7 @@ int hal_mem_write( uint64_t addr, uint32_t value, int size );
 int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size );
 int hal_io_write( uint16_t port, uint32_t value, int size );
 int hal_io_read_page( uint16_t port, uint8_t *buf, int size );
+int hal_io_read8( uint16_t port, uint8_t *value );
 int hal_cmos_write8( uint8_t idx, uint8_t value );
 int hal_cmos_read_page( uint8_t *buf );
 
@@ -83,6 +85,26 @@ int hal_msr_write( int cpu, uint32_t idx, uint64_t value );
  * if the system does not tell. Then the BIOS area is searched.
  */
 void hal_firmware( uint64_t *rsdp, uint64_t *smbios );
+
+
+/*
+ * UEFI variables. There is deliberately no function to write them.
+ *
+ * hal_var_next() gives one after the other, starting again if first is set.
+ * Returns nonzero after the last. hal_var_read() returns the number of bytes,
+ * at most max, negative if it failed.
+ */
+#define HAL_VAR_NAME    128
+
+typedef struct {
+
+    uint16_t    name[ HAL_VAR_NAME ];       /* ends with 0 */
+    uint8_t     guid[ 16 ];
+
+} HalVar;
+
+int hal_var_next( HalVar *v, int first );
+long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max );
 
 
 /* Little endian values in a page */

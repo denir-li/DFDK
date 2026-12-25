@@ -26,7 +26,10 @@ enum {
     IO_SPACE_FUNC,
     CMOS_SPACE_FUNC,
     MSR_FUNC,
-    TABLE_FUNC
+    TABLE_FUNC,
+    VAR_FUNC,
+    SMBUS_FUNC,
+    HELP_FUNC
 };
 
 
@@ -39,7 +42,7 @@ static void base_screen( void ) {
     tui_clear( 1, 0, 22, 80, WHITE_BLUE );
 
     tui_clear( 23, 0, 1, 80, BLACK_WHITE );
-    tui_text( 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)em (I)O CM(O)S MS(R) (T)able (W)idth (S)ave Cmp(X)" );
+    tui_text( 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)em (I)O CM(O)S MS(R) (T)able SMB(U)s (V)ar (H)elp" );
 
     tui_clear( 24, 0, 1, 80, 0x07 );
 }
@@ -55,6 +58,39 @@ static void clock( void ) {
     col = tui_dec2( 23, col, BLACK_WHITE, min );
     col = tui_text( 23, col, BLACK_WHITE, ":" );
     tui_dec2( 23, col, BLACK_WHITE, sec );
+}
+
+
+static void help_screen( void ) {
+
+    static const char *const lines[] = {
+
+        "P   PCI devices. Enter shows one, [ and ] its other pages",
+        "M   Memory",
+        "I   I/O ports",
+        "O   CMOS",
+        "R   MSRs. L lists the known ones, [ and ] change the CPU",
+        "T   ACPI and SMBIOS tables",
+        "U   SMBus and memory modules",
+        "V   UEFI variables, read only",
+        "",
+        "W   Width of an access: 8, 16, 32 bits. Also F7",
+        "/   Find a name in a list, or hex bytes or 'text elsewhere",
+        "S   Save this to a file. In the lists of devices and variables: all of them",
+        "X   Compare with the saved file, or end comparing",
+        "N   Next difference",
+        "",
+        "Hex digits and Enter change a value. Backspace corrects it, Esc drops it.",
+        "PgUp and PgDn go to the next device, address or page.",
+        "",
+        "Q   Quit"
+    };
+    unsigned int i;
+
+    for( i = 0 ; i < (sizeof( lines ) / sizeof( lines[ 0 ] )) ; i++ ) {
+
+        tui_text( 2 + i, 2, WHITE_BLUE, lines[ i ] );
+    }
 }
 
 
@@ -96,6 +132,11 @@ int lfdk_run( const char *pciids, int maxbus ) {
         if( snap_asking() ) {
 
             snap_answer( key );
+            key = HKEY_NONE;
+        }
+        else if( find_asking() ) {
+
+            find_answer( key );
             key = HKEY_NONE;
         }
 
@@ -154,6 +195,29 @@ int lfdk_run( const char *pciids, int maxbus ) {
                 hal_notice();
                 break;
 
+            case 'u':
+            case 'U':
+                mem_leave();
+                msr_leave();
+                func = SMBUS_FUNC;
+                smbus_enter();
+                break;
+
+            case 'v':
+            case 'V':
+                mem_leave();
+                msr_leave();
+                func = VAR_FUNC;
+                var_enter();
+                break;
+
+            case 'h':
+            case 'H':
+                mem_leave();
+                msr_leave();
+                func = HELP_FUNC;
+                break;
+
             case 'w':
             case 'W':
             case HKEY_F7:
@@ -180,6 +244,9 @@ draw:
             case IO_SPACE_FUNC:     failed = io_screen( key );      break;
             case CMOS_SPACE_FUNC:   failed = cmos_screen( key );    break;
             case MSR_FUNC:          failed = msr_screen( key );     break;
+            case VAR_FUNC:          failed = 0;     var_screen( key );      break;
+            case SMBUS_FUNC:        failed = 0;     smbus_screen( key );    break;
+            case HELP_FUNC:         failed = 0;     help_screen();          break;
             case TABLE_FUNC:
                 failed = 0;
                 if( table_screen( key ) ) {
@@ -196,6 +263,7 @@ draw:
         }
 
         snap_key( key );
+        find_key( key );
 
         // Stays until the next key
         text = hal_notice();
@@ -208,6 +276,7 @@ draw:
             tui_clear( 21, 0, 1, TUI_COLS, WHITE_BLUE );
             tui_text( 21, 0, YELLOW_RED, message );
         }
+        find_draw();
 
         tui_flush();
         sys_idle();

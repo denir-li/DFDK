@@ -20,6 +20,7 @@
  * kernel offers to root (direct.c). Ports are accessed directly if the kernel
  * grants it, which it does not in lockdown mode (Secure Boot).
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -27,6 +28,7 @@
 #include <string.h>
 #include <sys/io.h>
 #include <sys/ioctl.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include "../../lfdd/lfdd.h"
@@ -112,7 +114,7 @@ static unsigned long sized( unsigned long cmd, int size ) {
 
 unsigned int hal_caps( void ) {
 
-    return HAL_CAP_PCIEXT | HAL_CAP_MEM64 | HAL_CAP_MSR;
+    return HAL_CAP_PCIEXT | HAL_CAP_MEM64 | HAL_CAP_MSR | HAL_CAP_VARS;
 }
 
 
@@ -226,6 +228,30 @@ int hal_io_write( uint16_t port, uint32_t value, int size ) {
         posix_notice( "Not written: "POSIX_DENIED );
     }
     return 0;
+}
+
+
+int hal_io_read8( uint16_t port, uint8_t *value ) {
+
+    struct lfdd_io_t d = { .addr = port, .buf = 0xff };
+    int failed = 0;
+
+    if( ports ) {
+
+        *value = x86_inb( port );
+        return 0;
+    }
+
+    if( lfdd >= 0 ) {
+
+        failed = command( LFDD_IO_READ_BYTE, &d );
+    }
+    else {
+
+        posix_notice( "Not readable: "POSIX_DENIED );
+    }
+    *value = d.buf;
+    return failed;
 }
 
 
@@ -384,4 +410,102 @@ void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
     }
 
     fclose( f );
+}
+
+
+/*
+ * UEFI variables, one file each: name-guid. It starts with the attributes.
+ */
+#define EFIVARS     "/sys/firmware/efi/efivars"
+
+static const uint8_t guid_order[ 16 ] = { 3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15 };
+
+
+int hal_var_next( HalVar *v, int first ) {
+
+    static DIR *dir;
+    struct dirent *entry;
+    const char *text;
+    unsigned int byte;
+    int i, len;
+
+    if( first ) {
+
+        if( dir ) {
+
+            closedir( dir );
+        }
+        dir = opendir( EFIVARS );
+    }
+
+    while( dir && (entry = readdir( dir )) ) {
+
+        // 36 characters of GUID and a hyphen
+        len = strlen( entry->d_name ) - 37;
+        if( (len <= 0) || (len >= HAL_VAR_NAME) || (entry->d_name[ len ] != '-') ) {
+
+            continue;
+        }
+
+        for( i = 0 ; i < len ; i++ ) {
+
+            v->name[ i ] = (unsigned char)entry->d_name[ i ];
+        }
+        v->name[ i ] = 0;
+
+        text = entry->d_name + len + 1;
+        for( i = 0 ; i < 16 ; i++ ) {
+
+            text += (*text == '-');
+            if( sscanf( text, "%2x", &byte ) != 1 ) {
+
+                break;
+            }
+            v->guid[ guid_order[ i ] ] = byte;
+            text += 2;
+        }
+        if( i == 16 ) {
+
+            return 0;
+        }
+    }
+
+    if( dir ) {
+
+        closedir( dir );
+        dir = NULL;
+    }
+    return 1;
+}
+
+
+long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max ) {
+
+    char path[ sizeof( EFIVARS ) + HAL_VAR_NAME + 40 ];
+    struct iovec parts[ 2 ] = { { attr, 4 }, { buf, max } };
+    char *p = path + sprintf( path, "%s/", EFIVARS );
+    ssize_t len;
+    int i, fd;
+
+    *attr = 0;
+    for( i = 0 ; v->name[ i ] ; i++ ) {
+
+        *p++ = v->name[ i ];
+    }
+    for( i = 0 ; i < 16 ; i++ ) {
+
+        p += sprintf( p, ((i == 0) || (i == 4) || (i == 6) || (i == 8) || (i == 10)) ? "-%02x" : "%02x"
+                    , v->guid[ guid_order[ i ] ] );
+    }
+
+    fd = open( path, O_RDONLY );
+    if( fd < 0 ) {
+
+        return -1;
+    }
+
+    // One call, as the file does not support reading at an offset everywhere
+    len = readv( fd, parts, 2 );
+    close( fd );
+    return (len >= 4) ? len - 4 : -1;
 }

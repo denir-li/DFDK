@@ -50,7 +50,7 @@ EMBED_SRC_1	=   embed.c
 EMBED_DEF_1	=   -DLFDK_EMBED
 EMBED_TERM_1	=   posix/terms.c
 
-CORE		=   lfdk.c tui.c hexview.c pciids.c screen_pci.c screen_mem.c screen_msr.c screen_table.c snapshot.c $(EMBED_SRC_$(EMBED))
+CORE		=   lfdk.c tui.c hexview.c pciids.c screen_pci.c screen_mem.c screen_msr.c screen_table.c screen_var.c screen_smbus.c buffer.c find.c snapshot.c $(EMBED_SRC_$(EMBED))
 DEFS		=   $(EMBED_DEF_$(EMBED))
 POSIX_SRC	=   posix/curses.c $(EMBED_TERM_$(EMBED))
 STATIC		=   EMBED=1 CFLAGS="-O2 -Wall -Wextra" LDFLAGS="-static -s"
@@ -58,9 +58,9 @@ HDRS		=   lfdk.h hal.h ../lfdd/lfdd.h x86/x86.h posix/posix.h haiku/poke.h linux
 
 LINUX_SRC	=   $(POSIX_SRC) linux/hal.c linux/direct.c
 FREEBSD_SRC	=   posix/curses.c freebsd/hal.c x86/io.c x86/cmos.c
-HAIKU_SRC	=   $(POSIX_SRC) haiku/hal.c x86/nomsr.c x86/io.c x86/cmos.c x86/ecam.c
+HAIKU_SRC	=   $(POSIX_SRC) haiku/hal.c x86/nomsr.c x86/novars.c x86/io.c x86/cmos.c x86/ecam.c
 BARE_SRC	=   x86/x86.c x86/ecam.c x86/io.c x86/cmos.c
-MB_SRC		=   multiboot/start.S multiboot/main.c multiboot/serial.c x86/x86.c x86/ecam.c x86/cmos.c x86/msr.c
+MB_SRC		=   multiboot/start.S multiboot/main.c multiboot/serial.c x86/x86.c x86/ecam.c x86/cmos.c x86/msr.c x86/novars.c
 
 all: lfdk
 static:
@@ -83,8 +83,8 @@ lfdk-freebsd: $(CORE) $(FREEBSD_SRC) $(HDRS)
 lfdk-haiku: $(CORE) $(HAIKU_SRC) $(HDRS)
 	$(CC) $(CFLAGS) $(DEFS) -I$(HAIKU_INC) $(LDFLAGS) -o $@ $(CORE) $(HAIKU_SRC) $(LDLIBS)
 
-lfdk.exe: $(CORE) $(BARE_SRC) x86/nomsr.c dos/main.c $(HDRS)
-	$(DOS_CC) $(DOS_CFLAGS) $(DEFS) -s -o $@ $(CORE) $(BARE_SRC) x86/nomsr.c dos/main.c
+lfdk.exe: $(CORE) $(BARE_SRC) x86/nomsr.c x86/novars.c dos/main.c $(HDRS)
+	$(DOS_CC) $(DOS_CFLAGS) $(DEFS) -s -o $@ $(CORE) $(BARE_SRC) x86/nomsr.c x86/novars.c dos/main.c
 
 lfdk.efi: $(CORE) $(BARE_SRC) x86/msr.c uefi/main.c $(HDRS)
 	$(EFI_CC) $(EFI_CFLAGS) $(DEFS) $(EFI_LDFLAGS) -s -o $@ $(CORE) $(BARE_SRC) x86/msr.c uefi/main.c

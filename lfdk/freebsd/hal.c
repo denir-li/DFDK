@@ -25,6 +25,8 @@
  */
 #include <sys/types.h>
 #include <sys/cpuctl.h>
+#include <sys/efi.h>
+#include <sys/efiio.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/pciio.h>
@@ -100,7 +102,7 @@ void platform_close( void ) {
 
 unsigned int hal_caps( void ) {
 
-    return HAL_CAP_PCIEXT | HAL_CAP_MEM64 | HAL_CAP_MSR;
+    return HAL_CAP_PCIEXT | HAL_CAP_MEM64 | HAL_CAP_MSR | HAL_CAP_VARS;
 }
 
 
@@ -283,4 +285,76 @@ void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
 
         *smbios = strtoull( text, NULL, 0 );
     }
+}
+
+
+/*
+ * UEFI variables, through /dev/efi, which only exists after a UEFI boot
+ */
+static int var_ioctl( unsigned long cmd, struct efi_var_ioc *var ) {
+
+    int fd = open( "/dev/efi", O_RDWR );
+    int failed;
+
+    if( fd < 0 ) {
+
+        return 1;
+    }
+
+    failed = ioctl( fd, cmd, var );
+    close( fd );
+    return failed;
+}
+
+
+int hal_var_next( HalVar *v, int first ) {
+
+    struct efi_var_ioc var;
+
+    if( first ) {
+
+        memset( v, 0, sizeof( *v ) );
+    }
+
+    memset( &var, 0, sizeof( var ) );
+    var.name = v->name;
+    var.namesize = sizeof( v->name );
+    memcpy( &var.vendor, v->guid, 16 );
+
+    // A name that does not fit ends the list, there is no way around it
+    if( var_ioctl( EFIIOC_VAR_NEXT, &var ) || (var.namesize > sizeof( v->name )) || !v->name[ 0 ] ) {
+
+        return 1;
+    }
+
+    memcpy( v->guid, &var.vendor, 16 );
+    return 0;
+}
+
+
+long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max ) {
+
+    struct efi_var_ioc var;
+    int len = 0;
+
+    *attr = 0;
+    while( v->name[ len++ ] ) {
+
+    }
+
+    memset( &var, 0, sizeof( var ) );
+    var.name = (efi_char *)(uintptr_t)v->name;
+    var.namesize = len * 2;
+    memcpy( &var.vendor, v->guid, 16 );
+    var.data = buf;
+    var.datasize = max;
+
+    // Without room for it, only the size is returned
+    if( var_ioctl( EFIIOC_VAR_GET, &var ) || !var.data || (var.datasize > max) ) {
+
+        return -1;
+    }
+
+    *attr = var.attrib;
+    return var.datasize;
 }

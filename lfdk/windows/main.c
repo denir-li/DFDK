@@ -195,7 +195,7 @@ static int pack( const char *out ) {
 /*
  * Loading the driver
  */
-static int enable_privilege( void ) {
+static int enable_privilege( const char *name ) {
 
     TOKEN_PRIVILEGES tp;
     HANDLE token;
@@ -208,7 +208,7 @@ static int enable_privilege( void ) {
 
     tp.PrivilegeCount = 1;
     tp.Privileges[ 0 ].Attributes = SE_PRIVILEGE_ENABLED;
-    if( LookupPrivilegeValue( NULL, SE_LOAD_DRIVER_NAME, &tp.Privileges[ 0 ].Luid )
+    if( LookupPrivilegeValueA( NULL, name, &tp.Privileges[ 0 ].Luid )
         && AdjustTokenPrivileges( token, FALSE, &tp, 0, NULL, NULL ) ) {
 
         // Succeeds even if nothing was enabled
@@ -384,7 +384,7 @@ static int driver_open( void ) {
     struct lfddw_req_t req = { .space = LFDDW_VERSION_CHECK, .size = 1, .width = 1 };
     DWORD len;
 
-    if( enable_privilege() ) {
+    if( enable_privilege( "SeLoadDriverPrivilege" ) ) {
 
         fprintf( stderr, "Cannot access the hardware: must be run as administrator\n" );
         return 1;
@@ -497,7 +497,7 @@ static void find_ecam( void ) {
 
 unsigned int hal_caps( void ) {
 
-    return HAL_CAP_MEM64 | HAL_CAP_MSR | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
+    return HAL_CAP_MEM64 | HAL_CAP_MSR | HAL_CAP_VARS | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
 }
 
 
@@ -615,6 +615,14 @@ int hal_io_write( uint16_t port, uint32_t value, int size ) {
 }
 
 
+int hal_io_read8( uint16_t port, uint8_t *value ) {
+
+    unsigned int done;
+
+    return transfer( LFDDW_IO, 0, port, value, 1, 1, &done );
+}
+
+
 int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
 
     unsigned int done;
@@ -668,6 +676,88 @@ int hal_msr_read( int cpu, uint32_t idx, uint64_t *value ) {
 int hal_msr_write( int cpu, uint32_t idx, uint64_t value ) {
 
     return msr( 1, cpu, idx, &value );
+}
+
+
+/*
+ * UEFI variables. Windows only lists them through its native interface.
+ */
+typedef struct {
+
+    ULONG   next;               /* offset of the next entry, 0 for the last */
+    GUID    guid;
+    WCHAR   name[ 1 ];
+
+} VarEntry;
+
+typedef LONG (NTAPI *Enumerate_t)( ULONG, PVOID, PULONG );
+typedef DWORD (WINAPI *GetVariableEx_t)( LPCWSTR, LPCWSTR, PVOID, DWORD, PDWORD );
+
+
+int hal_var_next( HalVar *v, int first ) {
+
+    static char *all;
+    static VarEntry *entry;
+    Enumerate_t enumerate;
+    ULONG size = 0;
+    int i;
+
+    if( first ) {
+
+        free( all );
+        all = NULL;
+        entry = NULL;
+        enable_privilege( "SeSystemEnvironmentPrivilege" );
+
+        // 1: only names
+        enumerate = (Enumerate_t)(void *)GetProcAddress( GetModuleHandleA( "ntdll.dll" )
+                                                       , "NtEnumerateSystemEnvironmentValuesEx" );
+        if( enumerate ) {
+
+            enumerate( 1, NULL, &size );
+        }
+        if( !size || !(all = malloc( size )) || (enumerate( 1, all, &size ) < 0) ) {
+
+            return 1;
+        }
+        entry = (VarEntry *)all;
+    }
+
+    if( !entry ) {
+
+        return 1;
+    }
+
+    memcpy( v->guid, &entry->guid, 16 );
+    for( i = 0 ; entry->name[ i ] && (i < (HAL_VAR_NAME - 1)) ; i++ ) {
+
+        v->name[ i ] = entry->name[ i ];
+    }
+    v->name[ i ] = 0;
+
+    entry = entry->next ? (VarEntry *)((char *)entry + entry->next) : NULL;
+    return 0;
+}
+
+
+long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max ) {
+
+    HMODULE dll = GetModuleHandleA( "kernel32.dll" );
+    GetVariableEx_t get = (GetVariableEx_t)(void *)GetProcAddress( dll, "GetFirmwareEnvironmentVariableExW" );
+    GUID guid;
+    wchar_t text[ 48 ];
+    DWORD len, flags = 0;
+
+    memcpy( &guid, v->guid, 16 );
+    _snwprintf( text, 48, L"{%08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x}"
+              , (unsigned long)guid.Data1, guid.Data2, guid.Data3, guid.Data4[ 0 ], guid.Data4[ 1 ], guid.Data4[ 2 ]
+              , guid.Data4[ 3 ], guid.Data4[ 4 ], guid.Data4[ 5 ], guid.Data4[ 6 ], guid.Data4[ 7 ] );
+
+    // Windows 7 does not tell the attributes
+    len = get ? get( (LPCWSTR)v->name, text, buf, max, &flags )
+              : GetFirmwareEnvironmentVariableW( (LPCWSTR)v->name, text, buf, max );
+    *attr = flags;
+    return len ? (long)len : -1;
 }
 
 

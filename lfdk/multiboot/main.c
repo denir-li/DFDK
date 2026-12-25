@@ -223,7 +223,7 @@ void con_present( void ) {
  */
 static int kbd_getkey( void ) {
 
-    static const char plain[] = "\0\033""1234567890\0\0\b\0qwertyuiop[]\n\0asdfghjkl\0\0\0\0\0zxcvbnm";
+    static const char plain[] = "\0\033""1234567890\0\0\b\0qwertyuiop[]\n\0asdfghjkl;'\0\0\\zxcvbnm,./\0\0\0 ";
     static int extended;
     uint8_t status = x86_inb( KBD_STATUS );
     uint8_t code;
@@ -298,6 +298,13 @@ int con_getkey( void ) {
 int hal_io_write( uint16_t port, uint32_t value, int size ) {
 
     x86_out( value, port, size );
+    return 0;
+}
+
+
+int hal_io_read8( uint16_t port, uint8_t *value ) {
+
+    *value = x86_inb( port );
     return 0;
 }
 

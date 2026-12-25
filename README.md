@@ -157,7 +157,8 @@ Add `console=ttyS0,115200` after `lfdk.elf`:
 
 ## Keys
 
-* `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `R` MSRs, `T` ACPI and SMBIOS tables, `Q` quit
+* `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `R` MSRs, `T` ACPI and SMBIOS tables, `U` SMBus and memory modules, `V` UEFI variables, `H` help, `Q` quit
+* `/` finds something, see below
 * `S` saves, `X` compares with what was saved, `N` goes to the next difference, see below
 * `W` or `F7` changes the width of one access: 8, 16, 32 bits. Reads and writes use exactly that width, which many MMIO registers require. CMOS is always 8 bits, the PCI configuration space is always read with 32 bits.
 * Arrows move, hex digits and Enter write a value. Backspace corrects it, Esc or any other key drops it.
@@ -179,6 +180,35 @@ The number above the row labels is the offset or address of the cursor (its lowe
 
 ACPI tables and SMBIOS structures with their addresses. Enter shows one on the memory screen. On Windows and Haiku they are only found on machines started by a BIOS. In lockdown mode Linux needs lfdd.
 
+### SMBus and memory modules
+
+`U` looks for memory modules (addresses 50h to 57h) and shows type, size and part number. Enter shows the SPD bytes. To see the 256 registers of any other device, enter its address in hex and press Enter.
+
+* It never changes the contents of a device. To reach all of a DDR4 or DDR5 SPD it has to select pages, and puts the page back afterwards.
+* Reading can still have an effect on a few devices, so other addresses are only read when you ask for them.
+* Only the SMBus controller of Intel chipsets (I/O mapped). It has to be switched on by the firmware.
+* Servers often connect the modules to the memory controller of the CPU or to the BMC. They cannot be seen here.
+* If the chipset blocks writes to 50h-57h, only the first 128 bytes of a DDR5 module can be read.
+
+### UEFI variables
+
+`V` lists the variables, Enter shows the contents. **They are read only, on purpose**: a wrong variable can keep a computer from starting. NV, BS, RT and AU stand for non-volatile, boot service access, runtime access and authenticated write.
+
+* UEFI version: all variables. An operating system only gets those with runtime access.
+* Linux: `/sys/firmware/efi/efivars` has to be mounted, which distributions do
+* FreeBSD: `/dev/efi`, if necessary after `kldload efirt`
+* Windows: 8 or later, on a computer started by UEFI
+* Not on Haiku, DOS and the BIOS version
+
+### Finding
+
+| Screen | Enter after `/` |
+|---|---|
+| Lists | part of a name or number, such as `82574` or `mcfg` |
+| Others | bytes in hex, such as `de ad be ef`, or text after an apostrophe, such as `'RSD PTR` |
+
+Upper and lower case are the same. The search begins after the cursor. In memory it ends after 16MB; `/` and Enter go on from there. **Searching memory reads all of it, also device registers on the way.**
+
 ### Saving and comparing
 
 `S` writes an exact copy to the current directory (UEFI: to the root of the volume `lfdk.efi` was started from). Names come from the address:
@@ -190,9 +220,11 @@ ACPI tables and SMBIOS structures with their addresses. Enter shows one on the m
 | Memory | `FD000000.MEM` | as many bytes as you enter |
 | I/O | `0300.IO` | 256 ports |
 | CMOS | `CMOS.BIN` | 256 bytes |
+| UEFI variables | `BootOrder_8BE4DF61.VAR` and so on | contents, one file for each variable, without the attributes |
+| SMBus device | `SMBUS_50.BIN` | its registers, for a memory module the whole SPD |
 | MSRs | `CPU0.MSR` | the well-known MSRs of the CPU; 16 bytes each: number, valid, value |
 
-`X` compares with the file for the same address and marks what is different. To see what a firmware setting does, save on the PCI list, change the setting, start again and press `X` there: changed devices get a `!`, and Enter opens one with the differences marked. Status registers and counters change by themselves.
+`X` compares with the file for the same address and marks what is different. To see what a firmware setting does, save on the PCI list, change the setting, start again and press `X` there: changed devices get a `!`, and Enter opens one with the differences marked. The list of UEFI variables works the same way and has a `+` for variables that were not saved. Status registers and counters change by themselves.
 
 The BIOS version has no files. It keeps one copy of up to 64KB in memory until it ends.
 
@@ -213,4 +245,4 @@ PS. The original author: Merck Hung (<merckhung@gmail.com>). This software is li
 * <http://rickey-nctu.blogspot.tw/2013/07/linux-firmware-debug-kit-on-ubuntu.html>
 * <https://github.com/WadeChenX/lfdk2> : 16 and 32 bit access, cursor offset, Backspace, PCIe mark and paging with the arrows follow the example of this fork
 * <https://github.com/pciutils/pciids>
-* <https://ruexe.blogspot.com/> : RU, the example for the MSR, table and save functions. No code of it is used.
+* <https://ruexe.blogspot.com/> : RU, the example for the MSR, table, save, SMBus and UEFI variable functions. No code of it is used.

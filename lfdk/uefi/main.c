@@ -124,7 +124,7 @@ void phys_write( uint64_t addr, uint32_t value, int size ) {
 
 unsigned int hal_caps( void ) {
 
-    return HAL_CAP_MEM64 | HAL_CAP_MSR | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
+    return HAL_CAP_MEM64 | HAL_CAP_MSR | HAL_CAP_VARS | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
 }
 
 
@@ -359,6 +359,51 @@ void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
 
         *smbios = find_table( &smbios2 );
     }
+}
+
+
+/*
+ * Variables
+ */
+int hal_var_next( HalVar *v, int first ) {
+
+    EFI_GUID guid;
+    UINTN size;
+    int i;
+
+    if( first ) {
+
+        for( i = 0 ; i < HAL_VAR_NAME ; i++ ) {
+
+            v->name[ i ] = 0;
+        }
+    }
+
+    size = sizeof( v->name );
+    memcpy( &guid, v->guid, sizeof( guid ) );
+    if( EFI_ERROR( st->RuntimeServices->GetNextVariableName( &size, (CHAR16 *)v->name, &guid ) ) ) {
+
+        return 1;
+    }
+
+    memcpy( v->guid, &guid, sizeof( guid ) );
+    return 0;
+}
+
+
+long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max ) {
+
+    EFI_GUID guid;
+    UINTN size = max;
+
+    *attr = 0;
+    memcpy( &guid, v->guid, sizeof( guid ) );
+    if( EFI_ERROR( st->RuntimeServices->GetVariable( (CHAR16 *)v->name, &guid, attr, &size, buf ) ) ) {
+
+        return -1;
+    }
+
+    return size;
 }
 
 

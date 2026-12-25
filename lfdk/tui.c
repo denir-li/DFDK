@@ -183,3 +183,66 @@ void tui_flush( void ) {
         con_present();
     }
 }
+
+
+int text_length( const char *text ) {
+
+    int len = 0;
+
+    while( text[ len ] ) {
+
+        len++;
+    }
+
+    return len;
+}
+
+
+int same_bytes( const void *a, const void *b, int len ) {
+
+    const char *p = a, *q = b;
+
+    while( len-- ) {
+
+        if( *p++ != *q++ ) {
+
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+
+/* Lists: top is the first entry on the screen, bar the chosen line */
+void list_move( int key, int count, int rows, int *top, int *bar ) {
+
+    switch( key ) {
+
+        case HKEY_UP:       (*bar)--;           break;
+        case HKEY_DOWN:     (*bar)++;           break;
+        case HKEY_PGUP:     *top -= rows;       break;
+        case HKEY_PGDN:     *top += rows;       break;
+    }
+
+    // Scroll at the borders, and stay within the list
+    if( *bar < 0 )                  { (*top)--;     *bar = 0; }
+    if( *bar >= rows )              { (*top)++;     *bar = rows - 1; }
+    if( *top > (count - rows) )     *top = count - rows;
+    if( *top < 0 )                  *top = 0;
+    if( (*top + *bar) >= count )    *bar = count - 1 - *top;
+}
+
+
+void list_goto( int at, int count, int rows, int *top, int *bar ) {
+
+    if( (at < *top) || (at >= (*top + rows)) ) {
+
+        *top = (at > (count - rows)) ? count - rows : at;
+        if( *top < 0 ) {
+
+            *top = 0;
+        }
+    }
+    *bar = at - *top;
+}
