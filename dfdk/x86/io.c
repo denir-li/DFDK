@@ -1,0 +1,47 @@
+/*
+ * DFDK - Denir Firmware Debug Kit
+ * File: x86/io.c
+ *
+ * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
+ * Modified from LFDK (Linux Firmware Debug Kit) by Denir Li, 2026.
+ *
+ * This software is licensed under the terms of the GNU General Public
+ * License version 2, as published by the Free Software Foundation, and
+ * may be copied, distributed, and modified under those terms.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ */
+#include "../hal.h"
+#include "x86.h"
+
+
+int hal_io_write( uint16_t port, uint32_t value, int size ) {
+
+    x86_out( value, port, size );
+    return 0;
+}
+
+
+int hal_io_read8( uint16_t port, uint8_t *value ) {
+
+    *value = x86_inb( port );
+    return 0;
+}
+
+
+int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
+
+    int i;
+
+    for( i = 0 ; i < HAL_PAGE_SIZE ; i += size ) {
+
+        hal_put( buf + i, x86_in( port + i, size ), size );
+    }
+
+    return 0;
+}

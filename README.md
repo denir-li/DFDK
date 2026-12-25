@@ -1,43 +1,50 @@
-# Linux Firmware Debug Kit (lfdk)
+# Denir Firmware Debug Kit (DFDK)
 
-Fork to fix for Ubuntu 24.04 LTS (Kernel 6.8), how to use:
+A text mode tool to look at and change the hardware of x86 computers, for firmware debugging.
+It runs on Linux, FreeBSD, Haiku, Windows, UEFI, DOS and without an operating system.
+
+DFDK is a fork of [LFDK (Linux Firmware Debug Kit)](https://sourceforge.net/projects/lfdk/) by
+Merck Hung, continued from <https://github.com/denir-li/lfdk2>. Version 0.9: tested in emulators,
+not yet on real hardware.
+
+## Quick start (Linux)
 
 1. sudo apt-get -y install libncurses5-dev
-2. make -C lfdk
-3. sudo lfdk/lfdk
+2. make -C dfdk
+3. sudo dfdk/dfdk
 
 This needs no kernel module, so nothing has to be rebuilt after a kernel update.
-The lfdd driver is optional and used when it is loaded, see [Linux](#linux).
+The dfdd driver is optional and used when it is loaded, see [Linux](#linux).
 
 If you have any questions, please feel free to contact me by E-Mail - Denir Li (<denir.li@gmail.com>).
 
 
 ## Platforms
 
-The screens are shared; each platform only provides the functions in `lfdk/hal.h`.
+The screens are shared; each platform only provides the functions in `dfdk/hal.h`.
 
 | Platform | Build | Needs | Status |
 |---|---|---|---|
-| Linux | `make -C lfdk` | root; `lfdd_drv.ko` from the same version is optional | tested on kernel 6.8 in QEMU |
-| FreeBSD | `make -C lfdk freebsd` | root, `kern.securelevel` 0 or lower; no driver to build | tested on 14.2 amd64 in QEMU |
-| Haiku | `make -C lfdk haiku` | `pkgman install ncurses6_devel`; uses the system's `poke` driver | tested on R1/beta5 x86_64 in QEMU |
-| Windows x64 | `make -C lfdk windows` | `gcc-mingw-w64-x86-64`; administrator, `lfdd.sys` signed by yourself | 32-bit build tested on ReactOS 0.4.16 in QEMU, 64-bit build not yet run |
-| UEFI x64 | `make -C lfdk uefi` | `gnu-efi`, `gcc-mingw-w64-x86-64` | prototype, tested with OVMF |
-| BIOS, no OS | `make -C lfdk multiboot` | `gcc` with `-m32`; GRUB or another Multiboot loader | tested with GRUB 2.12 in QEMU |
-| DOS | `make -C lfdk dos` | DJGPP; CWSDPMI.EXE or another DPMI host to run | prototype, compiles, not yet run |
+| Linux | `make -C dfdk` | root; `dfdd_drv.ko` from the same version is optional | tested on kernel 6.8 in QEMU |
+| FreeBSD | `make -C dfdk freebsd` | root, `kern.securelevel` 0 or lower; no driver to build | tested on 14.2 amd64 in QEMU |
+| Haiku | `make -C dfdk haiku` | `pkgman install ncurses6_devel`; uses the system's `poke` driver | tested on R1/beta5 x86_64 in QEMU |
+| Windows x64 | `make -C dfdk windows` | `gcc-mingw-w64-x86-64`; administrator, `dfdd.sys` signed by yourself | 32-bit build tested on ReactOS 0.4.16 in QEMU, 64-bit build not yet run |
+| UEFI x64 | `make -C dfdk uefi` | `gnu-efi`, `gcc-mingw-w64-x86-64` | prototype, tested with OVMF |
+| BIOS, no OS | `make -C dfdk multiboot` | `gcc` with `-m32`; GRUB or another Multiboot loader | tested with GRUB 2.12 in QEMU |
+| DOS | `make -C dfdk dos` | DJGPP; CWSDPMI.EXE or another DPMI host to run | prototype, compiles, not yet run |
 
 FreeBSD reads `pci.ids` from the `pciids` package, or else `pci_vendors` from the base system.
 Haiku looks for `pci.ids` in the current directory (`-n` names another file); start the
-program in `lfdk/` to use the copy there. The PCIe extended configuration space on Haiku
+program in `dfdk/` to use the copy there. The PCIe extended configuration space on Haiku
 needs a BIOS boot: it is found through the ACPI tables in the BIOS area.
 
-UEFI looks for `pci.ids` in the root of the volume it was started from, DOS in the directory of `lfdk.exe`.
+UEFI looks for `pci.ids` in the root of the volume it was started from, DOS in the directory of `dfdk.exe`.
 
 ## Linux
 
-`lfdk` uses `/dev/lfdd` if it exists. `-d none` ignores it. The difference:
+`dfdk` uses `/dev/dfdd` if it exists. `-d none` ignores it. The difference:
 
-| | without lfdd | without lfdd, lockdown | with lfdd |
+| | without dfdd | without dfdd, lockdown | with dfdd |
 |---|---|---|---|
 | PCI configuration space, read | yes | yes | yes |
 | PCI configuration space, write | yes | no | yes |
@@ -49,13 +56,13 @@ UEFI looks for `pci.ids` in the root of the volume it was started from, DOS in t
 * When the kernel refuses an access, the screen says so; the bytes then show as `FF`.
 * Lockdown is usually switched on by Secure Boot. It also refuses modules that are not signed with an enrolled key.
 * Kernels with `CONFIG_IO_STRICT_DEVMEM` refuse MMIO that a driver is using. Boot with `iomem=relaxed` to allow it.
-* Without lfdd only the PCI devices known to the kernel are listed. `echo 1 > /sys/bus/pci/rescan` looks for new ones.
+* Without dfdd only the PCI devices known to the kernel are listed. `echo 1 > /sys/bus/pci/rescan` looks for new ones.
 
-To build and load the driver: `make`, then `sudo insmod bin/lfdd_drv.ko`.
+To build and load the driver: `make`, then `sudo insmod bin/dfdd_drv.ko`.
 
 ## Windows
 
-`lfdk.exe` loads `lfdd.sys` from its own directory and removes it when it ends. `pci.ids`
+`dfdk.exe` loads `dfdd.sys` from its own directory and removes it when it ends. `pci.ids`
 belongs there too. Run it as administrator. The driver only opens for processes with the
 privilege to load drivers, so other users cannot get at the hardware through it.
 
@@ -69,53 +76,53 @@ Windows x64 only loads signed drivers. For a **test computer**, sign it yourself
 
 ```
 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 \
-    -subj "/CN=LFDK Test Signing" -addext "extendedKeyUsage=codeSigning"
-osslsigncode sign -h sha256 -certs cert.pem -key key.pem -in lfdd.sys -out signed.sys
+    -subj "/CN=DFDK Test Signing" -addext "extendedKeyUsage=codeSigning"
+osslsigncode sign -h sha256 -certs cert.pem -key key.pem -in dfdd.sys -out signed.sys
 ```
 
 Windows refuses to map some addresses, such as its own page tables. The screen then says so.
 
 ### Windows PE
 
-`winpe.cmd` makes media that start `lfdk` directly, and leaves the Windows on the computer
+`winpe.cmd` makes media that start `dfdk` directly, and leaves the Windows on the computer
 alone. It needs the Windows ADK with the Windows PE add-on. As administrator, in the
 "Deployment and Imaging Tools Environment":
 
 ```
-winpe.cmd /iso C:\winpe-lfdk C:\lfdk.iso
-winpe.cmd /ufd C:\winpe-lfdk E:
+winpe.cmd /iso C:\winpe-dfdk C:\dfdk.iso
+winpe.cmd /ufd C:\winpe-dfdk E:
 ```
 
 `/ufd` **erases** the USB drive. The driver gets signed and test signing is enabled on the
 media, but Secure Boot still has to be off.
 
-A 32-bit version: `make -C lfdk -B windows WIN_CC=i686-w64-mingw32-gcc`.
+A 32-bit version: `make -C dfdk -B windows WIN_CC=i686-w64-mingw32-gcc`.
 
 ## Starting from GRUB (UEFI)
 
-Copy `lfdk.efi` to `EFI/lfdk/` on a FAT partition and `pci.ids` to the root of the same
+Copy `dfdk.efi` to `EFI/dfdk/` on a FAT partition and `pci.ids` to the root of the same
 partition. Add this to `/etc/grub.d/40_custom`, then run `sudo update-grub`:
 
 ```
-menuentry "LFDK" {
+menuentry "DFDK" {
     insmod chain
-    search --no-floppy --file --set=root /EFI/lfdk/lfdk.efi
-    chainloader /EFI/lfdk/lfdk.efi
+    search --no-floppy --file --set=root /EFI/dfdk/dfdk.efi
+    chainloader /EFI/dfdk/dfdk.efi
 }
 ```
 
-`Q` returns to the GRUB menu. Secure Boot has to be off, unless `lfdk.efi` is signed with
+`Q` returns to the GRUB menu. Secure Boot has to be off, unless `dfdk.efi` is signed with
 an enrolled key. This needs a UEFI boot, see below for a BIOS.
 
 ## Starting from GRUB (BIOS)
 
-Copy `lfdk.elf` and `pci.ids` to `/boot`. If `/boot` is a partition of its own, leave
+Copy `dfdk.elf` and `pci.ids` to `/boot`. If `/boot` is a partition of its own, leave
 `/boot` out of the paths below.
 
 ```
-menuentry "LFDK" {
-    search --no-floppy --file --set=root /boot/lfdk.elf
-    multiboot2 /boot/lfdk.elf
+menuentry "DFDK" {
+    search --no-floppy --file --set=root /boot/dfdk.elf
+    multiboot2 /boot/dfdk.elf
     module2 /boot/pci.ids
 }
 ```
@@ -129,10 +136,10 @@ It also has a Multiboot 1 header for `multiboot` and `module`.
 
 ### Serial console
 
-Add `console=ttyS0,115200` after `lfdk.elf`:
+Add `console=ttyS0,115200` after `dfdk.elf`:
 
 ```
-    multiboot2 /boot/lfdk.elf console=ttyS0,115200
+    multiboot2 /boot/dfdk.elf console=ttyS0,115200
 ```
 
 * `ttyS0` to `ttyS3` are 3F8, 2F8, 3E8 and 2E8. For any other port give its I/O address, such as `console=0x3e0,115200`. UARTs that only have memory mapped registers are not supported.
@@ -145,13 +152,13 @@ Add `console=ttyS0,115200` after `lfdk.elf`:
 
 | Platform | Command | Result |
 |---|---|---|
-| Linux | `make -C lfdk static` | `lfdk`, static, with `pci.ids` and common terminal descriptions inside |
-| FreeBSD | `make -C lfdk freebsd-static` | `lfdk-freebsd`, static, with `pci.ids` inside |
-| Windows | `lfdk.exe -p single.exe` | a copy of `lfdk.exe` with `lfdd.sys` and `pci.ids` inside; no compiler needed |
-| UEFI, BIOS, DOS, Haiku | add `EMBED=1`, as in `make -C lfdk -B uefi EMBED=1` | `pci.ids` inside |
+| Linux | `make -C dfdk static` | `dfdk`, static, with `pci.ids` and common terminal descriptions inside |
+| FreeBSD | `make -C dfdk freebsd-static` | `dfdk-freebsd`, static, with `pci.ids` inside |
+| Windows | `dfdk.exe -p single.exe` | a copy of `dfdk.exe` with `dfdd.sys` and `pci.ids` inside; no compiler needed |
+| UEFI, BIOS, DOS, Haiku | add `EMBED=1`, as in `make -C dfdk -B uefi EMBED=1` | `pci.ids` inside |
 
 * A `pci.ids` file is still preferred if there is one.
-* Windows: sign `lfdd.sys` **before** `-p`. While `lfdk` runs, the driver is unpacked to `System32\drivers`.
+* Windows: sign `dfdd.sys` **before** `-p`. While `dfdk` runs, the driver is unpacked to `System32\drivers`.
 * Build the FreeBSD version on the oldest release it has to run on. It uses the terminal database of the base system.
 * On Haiku the system library is always shared, and `ncurses6` has to be installed. DOS still needs a DPMI host.
 
@@ -171,14 +178,14 @@ The number above the row labels is the offset or address of the cursor (its lowe
 
 16 MSRs from the address on. `L` switches to a list of well-known ones, `[` and `]` change the CPU, a value of up to 64 bits is written with Enter. `--------` means that the CPU or the system refuses to read it. **Writing a wrong value can hang the machine at once.**
 
-* Linux: with lfdd, or with `modprobe msr`. In lockdown mode the module msr only reads.
+* Linux: with dfdd, or with `modprobe msr`. In lockdown mode the module msr only reads.
 * FreeBSD: `kldload cpuctl`
 * UEFI and BIOS versions: only the first CPU
 * Not on Haiku, and not on DOS, where a DPMI program has no right to do it
 
 ### Tables
 
-ACPI tables and SMBIOS structures with their addresses. Enter shows one on the memory screen. On Windows and Haiku they are only found on machines started by a BIOS. In lockdown mode Linux needs lfdd.
+ACPI tables and SMBIOS structures with their addresses. Enter shows one on the memory screen. On Windows and Haiku they are only found on machines started by a BIOS. In lockdown mode Linux needs dfdd.
 
 ### SMBus and memory modules
 
@@ -211,7 +218,7 @@ Upper and lower case are the same. The search begins after the cursor. In memory
 
 ### Saving and comparing
 
-`S` writes an exact copy to the current directory (UEFI: to the root of the volume `lfdk.efi` was started from). Names come from the address:
+`S` writes an exact copy to the current directory (UEFI: to the root of the volume `dfdk.efi` was started from). Names come from the address:
 
 | Screen | File | Contents |
 |---|---|---|
@@ -230,9 +237,12 @@ The BIOS version has no files. It keeps one copy of up to 64KB in memory until i
 
 Saving memory reads it with the width that is set. Reading some device registers changes them.
 
-## Source:
-* v0.1.0 - <http://sourceforge.net/projects/lfdk/> ,  [ioctl](https://git.kernel.org/cgit/linux/kernel/git/torvalds/linux.git/commit/?id=b19dd42faf413b4705d4adb38521e82d73fa4249 "Kernel 2.6.36") was removed in Kernel 2.6.36, reference from <http://blog.xuite.net/meloscheng/note/62155264> and <http://blog.chinaunix.net/uid-20543672-id-3015637.html> to fix lfdd/lfdd.c.
-* v2.0.0 - <https://github.com/merckhung/lfdk1> , use unlocked_ioctl to replace ioctl in lfdd/lfdd.c and added new features.
+## History
+
+The versions of LFDK before the fork:
+
+* v0.1.0 - <http://sourceforge.net/projects/lfdk/> ,  [ioctl](https://git.kernel.org/cgit/linux/kernel/git/torvalds/linux.git/commit/?id=b19dd42faf413b4705d4adb38521e82d73fa4249 "Kernel 2.6.36") was removed in Kernel 2.6.36, reference from <http://blog.xuite.net/meloscheng/note/62155264> and <http://blog.chinaunix.net/uid-20543672-id-3015637.html> to fix dfdd/dfdd.c.
+* v2.0.0 - <https://github.com/merckhung/lfdk1> , use unlocked_ioctl to replace ioctl in dfdd/dfdd.c and added new features.
 * Firmware Debug Kit (FDK) - <https://github.com/merckhung/fdk> , it's Network Client-Server architecture and exchanging network packets with each other. <https://sites.google.com/site/merckhung/Home/firmwaredebugkit>
 
 PS. The original author: Merck Hung (<merckhung@gmail.com>). This software is licensed under the terms of the **GNU General Public License version 2**, as published by the Free Software Foundation, and may be copied, distributed, and modified under those terms.
