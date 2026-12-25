@@ -93,6 +93,52 @@ int tui_dec2( int row, int col, unsigned char attr, int value ) {
 }
 
 
+int tui_dec( int row, int col, unsigned char attr, int value ) {
+
+    char digits[ 12 ];
+
+    text_dec( digits, value );
+    return tui_text( row, col, attr, digits );
+}
+
+
+/* Text in memory. All return where it ends, and always end it. */
+char *text_add( char *to, const char *text ) {
+
+    while( (*to = *text++) ) {
+
+        to++;
+    }
+
+    return to;
+}
+
+
+char *text_dec( char *to, int value ) {
+
+    if( value >= 10 ) {
+
+        to = text_dec( to, value / 10 );
+    }
+    *to++ = '0' + value % 10;
+    *to = 0;
+
+    return to;
+}
+
+
+char *text_hex( char *to, uint64_t value, int digits ) {
+
+    while( digits-- > 0 ) {
+
+        *to++ = "0123456789ABCDEF"[ (int)(value >> (digits * 4)) & 0x0f ];
+    }
+    *to = 0;
+
+    return to;
+}
+
+
 void tui_flush( void ) {
 
     char text[ TUI_COLS ];

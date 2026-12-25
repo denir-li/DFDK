@@ -20,15 +20,19 @@
  *   /dev/pci   PCI and PCIe configuration space
  *   /dev/io    opening it gives this process I/O privilege
  *   /dev/mem   physical memory, mapped one page at a time
+ *   /dev/cpuctl*   MSRs, if the module cpuctl is loaded
  * All three need root and kern.securelevel <= 0.
  */
 #include <sys/types.h>
+#include <sys/cpuctl.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/pciio.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <kenv.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -96,7 +100,7 @@ void platform_close( void ) {
 
 unsigned int hal_caps( void ) {
 
-    return HAL_CAP_PCIEXT | HAL_CAP_MEM64;
+    return HAL_CAP_PCIEXT | HAL_CAP_MEM64 | HAL_CAP_MSR;
 }
 
 
@@ -220,4 +224,63 @@ int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
     }
 
     return 0;
+}
+
+
+/*
+ * MSRs
+ */
+int hal_cpu_count( void ) {
+
+    return sysconf( _SC_NPROCESSORS_CONF );
+}
+
+
+static int msr( unsigned long cmd, int cpu, uint32_t idx, uint64_t *value ) {
+
+    cpuctl_msr_args_t args = { .msr = idx, .data = *value };
+    char path[ 32 ];
+    int fd, failed;
+
+    snprintf( path, sizeof( path ), "/dev/cpuctl%d", cpu );
+    fd = open( path, (cmd == CPUCTL_WRMSR) ? O_RDWR : O_RDONLY );
+    if( fd < 0 ) {
+
+        posix_notice( (errno == ENOENT) ? "MSRs need the module cpuctl: kldload cpuctl" : "Not accessible: "POSIX_DENIED );
+        return 1;
+    }
+
+    failed = ioctl( fd, cmd, &args );
+    close( fd );
+    *value = args.data;
+    return failed;
+}
+
+
+int hal_msr_read( int cpu, uint32_t idx, uint64_t *value ) {
+
+    *value = 0;
+    return msr( CPUCTL_RDMSR, cpu, idx, value );
+}
+
+
+int hal_msr_write( int cpu, uint32_t idx, uint64_t value ) {
+
+    return msr( CPUCTL_WRMSR, cpu, idx, &value );
+}
+
+
+/* The boot loader leaves them in the kernel environment */
+void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
+
+    char text[ 64 ];
+
+    if( kenv( KENV_GET, "acpi.rsdp", text, sizeof( text ) ) > 0 ) {
+
+        *rsdp = strtoull( text, NULL, 0 );
+    }
+    if( kenv( KENV_GET, "hint.smbios.0.mem", text, sizeof( text ) ) > 0 ) {
+
+        *smbios = strtoull( text, NULL, 0 );
+    }
 }

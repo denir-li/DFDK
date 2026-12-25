@@ -14,3 +14,8 @@ lfdk/lfdk-haiku
 lfdk/lfdk.elf
 lfdk/windows/lfdk.exe
 lfdk/windows/lfdd.sys
+*.PCI
+*.MEM
+*.IO
+*.MSR
+CMOS.BIN

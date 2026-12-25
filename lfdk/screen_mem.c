@@ -26,17 +26,18 @@ static int mem_input, io_input;     /* see hex_address() */
 
 
 /* first is what the cursor position is counted from */
-static void show( int first ) {
+static void show( int first, const uint8_t *old ) {
 
     int col;
 
     hex_offsets( 0, first );
-    hex_bytes( buf );
+    hex_bytes( buf, old );
     hex_ascii( buf );
 
     col = tui_text( 22, 56, CYAN_BLUE, "Data Width : " );
     col = tui_text( 22, col, CYAN_BLUE, (hex_edit.width == 1) ? "8" : (hex_edit.width == 2) ? "16" : "32" );
     tui_text( 22, col, CYAN_BLUE, " bits" );
+    snap_draw( old, buf );
 }
 
 
@@ -48,6 +49,21 @@ static void blank( void ) {
 
         buf[ i ] = 0xff;
     }
+}
+
+
+void mem_goto( uint64_t addr ) {
+
+    phyaddr = addr;
+    mem_input = 0;
+    hex_edit.row = hex_edit.col = hex_edit.input = 0;
+}
+
+
+void io_goto( uint16_t port ) {
+
+    ioaddr = port;
+    io_input = 0;
 }
 
 
@@ -114,7 +130,8 @@ int mem_screen( int key ) {
     col = tui_hex( 22, col, mem_input ? hex_blink() : WHITE_BLUE, phyaddr, (phyaddr >> 32) ? 16 : 8 );
     tui_text( 22, col, WHITE_BLUE, "h" );
 
-    show( phyaddr );
+    snap_view( mem_input ? SNAP_NONE : SNAP_MEM, 0, 0, 0, phyaddr, HAL_PAGE_SIZE );
+    show( phyaddr, mem_input ? NULL : snap_old( SNAP_MEM, 0, 0, 0, phyaddr, buf ) );
     return 0;
 }
 
@@ -166,7 +183,8 @@ int io_screen( int key ) {
     col = tui_hex( 22, col, io_input ? hex_blink() : WHITE_BLUE, ioaddr, 4 );
     tui_text( 22, col, WHITE_BLUE, "h" );
 
-    show( ioaddr );
+    snap_view( io_input ? SNAP_NONE : SNAP_IO, 0, 0, 0, ioaddr, HAL_PAGE_SIZE );
+    show( ioaddr, io_input ? NULL : snap_old( SNAP_IO, 0, 0, 0, ioaddr, buf ) );
     return 0;
 }
 
@@ -187,6 +205,7 @@ int cmos_screen( int key ) {
 
     tui_text( 22, 0, WHITE_BLUE, "Type: CMOS" );
 
-    show( 0 );
+    snap_view( SNAP_CMOS, 0, 0, 0, 0, HAL_PAGE_SIZE );
+    show( 0, snap_old( SNAP_CMOS, 0, 0, 0, 0, buf ) );
     return 0;
 }

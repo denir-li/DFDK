@@ -23,6 +23,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/io.h>
 #include <sys/ioctl.h>
@@ -111,7 +112,7 @@ static unsigned long sized( unsigned long cmd, int size ) {
 
 unsigned int hal_caps( void ) {
 
-    return HAL_CAP_PCIEXT | HAL_CAP_MEM64;
+    return HAL_CAP_PCIEXT | HAL_CAP_MEM64 | HAL_CAP_MSR;
 }
 
 
@@ -312,4 +313,75 @@ int hal_cmos_read_page( uint8_t *buf ) {
     // Bit 7 of the index masks NMI, do not leave it set
     cmos_read8( 0x0d );
     return 0;
+}
+
+
+/*
+ * MSRs
+ */
+int hal_cpu_count( void ) {
+
+    return sysconf( _SC_NPROCESSORS_CONF );
+}
+
+
+static int msr( int write, int cpu, uint32_t idx, uint64_t *value ) {
+
+    struct lfdd_msr_t d = { .cpu = cpu, .idx = idx, .value = *value };
+
+    if( lfdd >= 0 ) {
+
+        if( !ioctl( lfdd, write ? LFDD_MSR_WRITE : LFDD_MSR_READ, &d ) ) {
+
+            *value = d.value;
+            return 0;
+        }
+        if( errno != EINVAL ) {
+
+            return 1;
+        }
+        // An older driver, which has no MSRs
+    }
+
+    return direct_msr( write, cpu, idx, value );
+}
+
+
+int hal_msr_read( int cpu, uint32_t idx, uint64_t *value ) {
+
+    *value = 0;
+    return msr( 0, cpu, idx, value );
+}
+
+
+int hal_msr_write( int cpu, uint32_t idx, uint64_t value ) {
+
+    return msr( 1, cpu, idx, &value );
+}
+
+
+/* Only on UEFI systems, one NAME=address in each line */
+void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
+
+    char line[ 80 ];
+    FILE *f = fopen( "/sys/firmware/efi/systab", "r" );
+
+    if( !f ) {
+
+        return;
+    }
+
+    while( fgets( line, sizeof( line ), f ) ) {
+
+        if( !strncmp( line, "ACPI20=", 7 ) || (!*rsdp && !strncmp( line, "ACPI=", 5 )) ) {
+
+            *rsdp = strtoull( strchr( line, '=' ) + 1, NULL, 0 );
+        }
+        if( !strncmp( line, "SMBIOS3=", 8 ) || (!*smbios && !strncmp( line, "SMBIOS=", 7 )) ) {
+
+            *smbios = strtoull( strchr( line, '=' ) + 1, NULL, 0 );
+        }
+    }
+
+    fclose( f );
 }

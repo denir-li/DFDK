@@ -17,6 +17,7 @@
  */
 /* Screen, keyboard, files and main() for Linux, FreeBSD and Haiku */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -175,6 +176,41 @@ char *sys_load_file( const char *path, size_t *len ) {
 
     fclose( f );
     return text;
+}
+
+
+/*
+ * In the current directory. This runs as root, so it does not follow a link
+ * that somebody may have put there.
+ */
+int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len ) {
+
+    int fd = open( path, O_WRONLY | O_NOFOLLOW | (off ? O_APPEND : O_CREAT | O_TRUNC), 0644 );
+    int failed;
+
+    if( fd < 0 ) {
+
+        return 1;
+    }
+
+    failed = write( fd, buf, len ) != (ssize_t)len;
+    return close( fd ) || failed;
+}
+
+
+long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
+
+    int fd = open( path, O_RDONLY );
+    long done;
+
+    if( fd < 0 ) {
+
+        return -1;
+    }
+
+    done = pread( fd, buf, len, off );
+    close( fd );
+    return done;
 }
 
 

@@ -35,6 +35,7 @@
 /* Optional abilities, valid after the platform has been opened */
 #define HAL_CAP_PCIEXT  0x01    /* PCIe 4KB configuration space */
 #define HAL_CAP_MEM64   0x02    /* physical addresses above 4GB */
+#define HAL_CAP_MSR     0x04    /* model specific registers     */
 unsigned int hal_caps( void );
 const char *hal_error( void );
 
@@ -66,6 +67,22 @@ int hal_io_write( uint16_t port, uint32_t value, int size );
 int hal_io_read_page( uint16_t port, uint8_t *buf, int size );
 int hal_cmos_write8( uint8_t idx, uint8_t value );
 int hal_cmos_read_page( uint8_t *buf );
+
+
+/*
+ * MSRs of one CPU, counted from 0. Returns nonzero if the CPU or the system
+ * refuses it, which does not end the program. Most numbers do not exist.
+ */
+int hal_cpu_count( void );
+int hal_msr_read( int cpu, uint32_t idx, uint64_t *value );
+int hal_msr_write( int cpu, uint32_t idx, uint64_t value );
+
+
+/*
+ * Physical addresses of the ACPI RSDP and the SMBIOS entry point, left alone
+ * if the system does not tell. Then the BIOS area is searched.
+ */
+void hal_firmware( uint64_t *rsdp, uint64_t *smbios );
 
 
 /* Little endian values in a page */
@@ -121,5 +138,13 @@ void sys_idle( void );
 
 /* Whole file in memory, or NULL. Kept until the program ends. */
 char *sys_load_file( const char *path, size_t *len );
+
+/*
+ * Parts of a file. Writing at 0 starts a new one, writing goes on where the
+ * last part ended. Returns nonzero if it failed. Reading returns the number of
+ * bytes, which is less at the end of the file, or a negative one without a file.
+ */
+int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len );
+long sys_read_file( const char *path, uint32_t off, void *buf, size_t len );
 
 #endif

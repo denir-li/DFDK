@@ -19,7 +19,7 @@
 #ifndef LFDDW_H
 #define LFDDW_H
 
-#define LFDDW_VERSION       2       /* of this interface */
+#define LFDDW_VERSION       3       /* of this interface */
 #define LFDDW_NAME          "lfdd"
 #define LFDDW_DATA_SIZE     256
 
@@ -33,7 +33,8 @@ enum {
                                        but only up to reg 255 */
     LFDDW_MEM,
     LFDDW_IO,
-    LFDDW_CMOS
+    LFDDW_CMOS,
+    LFDDW_MSR                       /* addr: CPU << 32 | number, size 8 */
 };
 
 struct lfddw_req_t {

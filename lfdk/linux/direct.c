@@ -20,6 +20,7 @@
  *   /sys/bus/pci/devices/.../config    PCI and PCIe configuration space
  *   /dev/mem                           MMIO, ROM, firmware tables
  *   /proc/kcore                        system RAM, read only
+ *   /dev/cpu/.../msr                   MSRs, if the module msr is loaded
  *
  * CONFIG_STRICT_DEVMEM, which distributions enable, keeps /dev/mem away from
  * system RAM. The kernel lockdown mode (Secure Boot) disables /dev/mem and
@@ -299,4 +300,32 @@ int direct_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
     }
 
     return 0;
+}
+
+
+/*
+ * MSRs
+ */
+int direct_msr( int write, int cpu, uint32_t idx, uint64_t *value ) {
+
+    char path[ 32 ];
+    ssize_t len;
+    int fd;
+
+    snprintf( path, sizeof( path ), "/dev/cpu/%d/msr", cpu );
+    fd = open( path, write ? O_WRONLY : O_RDONLY );
+    if( fd < 0 ) {
+
+        posix_notice( (errno == ENOENT) ? "MSRs need the kernel module msr (modprobe msr) or lfdd"
+                                        : "Not accessible: "POSIX_DENIED );
+        return 1;
+    }
+
+    len = write ? pwrite( fd, value, 8, idx ) : pread( fd, value, 8, idx );
+    if( (len != 8) && (errno == EPERM) ) {
+
+        posix_notice( "Not written: "POSIX_DENIED );
+    }
+    close( fd );
+    return len != 8;
 }

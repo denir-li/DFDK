@@ -23,6 +23,10 @@
 #include <linux/spinlock.h>
 #include <linux/uaccess.h>
 
+#include <linux/cpu.h>
+#include <linux/smp.h>
+#include <asm/msr.h>
+
 #include "lfdd.h"
 
 
@@ -58,7 +62,9 @@ static long lfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
         struct lfdd_pcie_t  pcie;
         struct lfdd_mem_t   mem;
         struct lfdd_io_t    io;
+        struct lfdd_msr_t   msr;
     } d;
+    u32 low, high;
     void __user *argp = (void __user *)arg;
 
     DBGPRINT( "cmd %u\n", cmd );
@@ -153,6 +159,31 @@ static long lfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
             LFDD_GET( d.io );
             lfdd_io_read_256byte( &d.io, lfdd_mass_size( d.io.buf, d.io.addr ) );
             LFDD_PUT( d.io );
+
+
+        //
+        // MSR Functions
+        //
+        case LFDD_MSR_READ:
+            LFDD_GET( d.msr );
+            if( (d.msr.cpu >= nr_cpu_ids) || !cpu_online( d.msr.cpu ) ) {
+
+                return -ENXIO;
+            }
+            if( rdmsr_safe_on_cpu( d.msr.cpu, d.msr.idx, &low, &high ) ) {
+
+                return -EIO;
+            }
+            d.msr.value = ((unsigned long long)high << 32) | low;
+            LFDD_PUT( d.msr );
+
+        case LFDD_MSR_WRITE:
+            LFDD_GET( d.msr );
+            if( (d.msr.cpu >= nr_cpu_ids) || !cpu_online( d.msr.cpu ) ) {
+
+                return -ENXIO;
+            }
+            return wrmsr_safe_on_cpu( d.msr.cpu, d.msr.idx, (u32)d.msr.value, (u32)(d.msr.value >> 32) ) ? -EIO : 0;
     }
 
     return -EINVAL;

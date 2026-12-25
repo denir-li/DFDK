@@ -188,7 +188,7 @@ void hex_offsets( int base, int first ) {
 }
 
 
-void hex_bytes( const uint8_t *buf ) {
+void hex_bytes( const uint8_t *buf, const uint8_t *old ) {
 
     int i, j, attr;
     uint32_t value;
@@ -199,6 +199,10 @@ void hex_bytes( const uint8_t *buf ) {
 
             value = hal_get( buf + i * LFDK_BYTE_PER_LINE + j, hex_edit.width );
             attr = value ? YELLOW_BLUE : WHITE_BLUE;
+            if( old && (value != hal_get( old + i * LFDK_BYTE_PER_LINE + j, hex_edit.width )) ) {
+
+                attr = CHANGED;
+            }
 
             if( (i == hex_edit.row) && (j == hex_edit.col) ) {
 

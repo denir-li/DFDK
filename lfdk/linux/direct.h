@@ -29,5 +29,6 @@ int direct_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int si
 int direct_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf );
 int direct_mem_write( uint64_t addr, uint32_t value, int size );
 int direct_mem_read_page( uint64_t addr, uint8_t *buf, int size );
+int direct_msr( int write, int cpu, uint32_t idx, uint64_t *value );
 
 #endif

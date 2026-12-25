@@ -157,13 +157,46 @@ Add `console=ttyS0,115200` after `lfdk.elf`:
 
 ## Keys
 
-* `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `Q` quit
+* `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `R` MSRs, `T` ACPI and SMBIOS tables, `Q` quit
+* `S` saves, `X` compares with what was saved, `N` goes to the next difference, see below
 * `W` or `F7` changes the width of one access: 8, 16, 32 bits. Reads and writes use exactly that width, which many MMIO registers require. CMOS is always 8 bits, the PCI configuration space is always read with 32 bits.
 * Arrows move, hex digits and Enter write a value. Backspace corrects it, Esc or any other key drops it.
 * PgUp/PgDn change device or address
 * `[` and `]` select the 256-byte page of the PCIe extended configuration space (PCI device screen). Up and Down go on into the neighbouring page.
 
 The number above the row labels is the offset or address of the cursor (its lower 16 bits). `*` in the PCI list marks PCI Express devices.
+
+### MSRs
+
+16 MSRs from the address on. `L` switches to a list of well-known ones, `[` and `]` change the CPU, a value of up to 64 bits is written with Enter. `--------` means that the CPU or the system refuses to read it. **Writing a wrong value can hang the machine at once.**
+
+* Linux: with lfdd, or with `modprobe msr`. In lockdown mode the module msr only reads.
+* FreeBSD: `kldload cpuctl`
+* UEFI and BIOS versions: only the first CPU
+* Not on Haiku, and not on DOS, where a DPMI program has no right to do it
+
+### Tables
+
+ACPI tables and SMBIOS structures with their addresses. Enter shows one on the memory screen. On Windows and Haiku they are only found on machines started by a BIOS. In lockdown mode Linux needs lfdd.
+
+### Saving and comparing
+
+`S` writes an exact copy to the current directory (UEFI: to the root of the volume `lfdk.efi` was started from). Names come from the address:
+
+| Screen | File | Contents |
+|---|---|---|
+| PCI list | `01_00_0.PCI` and so on | configuration space, one file for each device |
+| PCI device | `01_00_0.PCI` | the same for one device |
+| Memory | `FD000000.MEM` | as many bytes as you enter |
+| I/O | `0300.IO` | 256 ports |
+| CMOS | `CMOS.BIN` | 256 bytes |
+| MSRs | `CPU0.MSR` | the well-known MSRs of the CPU; 16 bytes each: number, valid, value |
+
+`X` compares with the file for the same address and marks what is different. To see what a firmware setting does, save on the PCI list, change the setting, start again and press `X` there: changed devices get a `!`, and Enter opens one with the differences marked. Status registers and counters change by themselves.
+
+The BIOS version has no files. It keeps one copy of up to 64KB in memory until it ends.
+
+Saving memory reads it with the width that is set. Reading some device registers changes them.
 
 ## Source:
 * v0.1.0 - <http://sourceforge.net/projects/lfdk/> ,  [ioctl](https://git.kernel.org/cgit/linux/kernel/git/torvalds/linux.git/commit/?id=b19dd42faf413b4705d4adb38521e82d73fa4249 "Kernel 2.6.36") was removed in Kernel 2.6.36, reference from <http://blog.xuite.net/meloscheng/note/62155264> and <http://blog.chinaunix.net/uid-20543672-id-3015637.html> to fix lfdd/lfdd.c.
@@ -180,3 +213,4 @@ PS. The original author: Merck Hung (<merckhung@gmail.com>). This software is li
 * <http://rickey-nctu.blogspot.tw/2013/07/linux-firmware-debug-kit-on-ubuntu.html>
 * <https://github.com/WadeChenX/lfdk2> : 16 and 32 bit access, cursor offset, Backspace, PCIe mark and paging with the arrows follow the example of this fork
 * <https://github.com/pciutils/pciids>
+* <https://ruexe.blogspot.com/> : RU, the example for the MSR, table and save functions. No code of it is used.

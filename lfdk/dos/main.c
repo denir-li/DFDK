@@ -231,6 +231,48 @@ char *sys_load_file( const char *path, size_t *len ) {
     return text;
 }
 
+/* In the current directory */
+int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len ) {
+
+    FILE *f = fopen( path, off ? "ab" : "wb" );
+    int failed;
+
+    if( !f ) {
+
+        return 1;
+    }
+
+    failed = fwrite( buf, 1, len, f ) != len;
+    return fclose( f ) || failed;
+}
+
+
+long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
+
+    FILE *f = fopen( path, "rb" );
+    long done = 0;
+
+    if( !f ) {
+
+        return -1;
+    }
+
+    if( !fseek( f, off, SEEK_SET ) ) {
+
+        done = fread( buf, 1, len, f );
+    }
+
+    fclose( f );
+    return done;
+}
+
+
+void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
+
+    (void)rsdp;
+    (void)smbios;
+}
+
 
 int main( int argc, char **argv ) {
 

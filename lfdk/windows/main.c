@@ -497,7 +497,7 @@ static void find_ecam( void ) {
 
 unsigned int hal_caps( void ) {
 
-    return HAL_CAP_MEM64 | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
+    return HAL_CAP_MEM64 | HAL_CAP_MSR | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
 }
 
 
@@ -636,6 +636,46 @@ int hal_cmos_read_page( uint8_t *buf ) {
     unsigned int done;
 
     return transfer( LFDDW_CMOS, 0, 0, buf, HAL_PAGE_SIZE, 1, &done );
+}
+
+
+/*
+ * MSRs. The upper half of the address is the CPU.
+ */
+int hal_cpu_count( void ) {
+
+    SYSTEM_INFO info;
+
+    GetSystemInfo( &info );
+    return info.dwNumberOfProcessors;
+}
+
+
+static int msr( int write, int cpu, uint32_t idx, uint64_t *value ) {
+
+    unsigned int done = 0;
+
+    return transfer( LFDDW_MSR, write, ((uint64_t)cpu << 32) | idx, (uint8_t *)value, 8, 1, &done ) || (done != 8);
+}
+
+
+int hal_msr_read( int cpu, uint32_t idx, uint64_t *value ) {
+
+    return msr( 0, cpu, idx, value );
+}
+
+
+int hal_msr_write( int cpu, uint32_t idx, uint64_t value ) {
+
+    return msr( 1, cpu, idx, &value );
+}
+
+
+/* Windows gives the contents of the tables, but not where they are */
+void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
+
+    (void)rsdp;
+    (void)smbios;
 }
 
 
@@ -780,6 +820,41 @@ char *sys_load_file( const char *path, size_t *len ) {
 
     fclose( f );
     return text;
+}
+
+/* In the current directory */
+int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len ) {
+
+    FILE *f = fopen( path, off ? "ab" : "wb" );
+    int failed;
+
+    if( !f ) {
+
+        return 1;
+    }
+
+    failed = fwrite( buf, 1, len, f ) != len;
+    return fclose( f ) || failed;
+}
+
+
+long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
+
+    FILE *f = fopen( path, "rb" );
+    long done = 0;
+
+    if( !f ) {
+
+        return -1;
+    }
+
+    if( !fseek( f, off, SEEK_SET ) ) {
+
+        done = fread( buf, 1, len, f );
+    }
+
+    fclose( f );
+    return done;
 }
 
 

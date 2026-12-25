@@ -111,6 +111,47 @@ int pci_scan( int maxbus ) {
 }
 
 
+static int config_len( void ) {
+
+    return (hal_caps() & HAL_CAP_PCIEXT) ? 4096 : HAL_PAGE_SIZE;
+}
+
+
+int pci_region( int i, SnapRegion *r ) {
+
+    if( i >= last_index ) {
+
+        return 0;
+    }
+
+    r->space = SNAP_PCI;
+    r->bus = pci_list[ i ].bus;
+    r->dev = pci_list[ i ].dev;
+    r->fun = pci_list[ i ].fun;
+    r->start = 0;
+    r->len = config_len();
+    return 1;
+}
+
+
+void pci_mark( int i, int changed ) {
+
+    pci_list[ i ].changed = changed;
+}
+
+
+int pci_offset( void ) {
+
+    return cfg_page * HAL_PAGE_SIZE + hex_cursor();
+}
+
+
+void pci_goto( int page ) {
+
+    cfg_page = page;
+}
+
+
 void pci_names( const char *path ) {
 
     size_t len;
@@ -192,8 +233,9 @@ static void print_bars( const uint8_t *cfg ) {
 static int device_screen( int key ) {
 
     static uint8_t cfg[ HAL_PAGE_SIZE ], page[ HAL_PAGE_SIZE ];
+    const uint8_t *shown, *old;
     PCIData *p;
-    int col, pages = (hal_caps() & HAL_CAP_PCIEXT) ? 16 : 1;
+    int col, pages = config_len() / HAL_PAGE_SIZE;
 
     if( !last_index ) {
 
@@ -314,7 +356,11 @@ static int device_screen( int key ) {
 
 
     hex_offsets( cfg_page * HAL_PAGE_SIZE, cfg_page * HAL_PAGE_SIZE );
-    hex_bytes( cfg_page ? page : cfg );
+    shown = cfg_page ? page : cfg;
+    snap_view( SNAP_PCI, p->bus, p->dev, p->fun, 0, config_len() );
+    old = snap_old( SNAP_PCI, p->bus, p->dev, p->fun, cfg_page * HAL_PAGE_SIZE, shown );
+    hex_bytes( shown, old );
+    snap_draw( old, shown );
 
     return 0;
 }
@@ -398,7 +444,7 @@ static void list_screen( int key ) {
 
         p = &pci_list[ i ];
         row = 2 + i - curr_index;
-        attr = ((i - curr_index) == lightbar) ? BLACK_YELLOW : WHITE_BLUE;
+        attr = ((i - curr_index) == lightbar) ? BLACK_YELLOW : p->changed ? CHANGED : WHITE_BLUE;
 
         col = tui_text( row, 0, attr, p->pcie ? "*" : " " );
         col = p->ventxt[ 0 ] ? tui_textn( row, col, attr, p->ventxt, 12 )
@@ -418,11 +464,20 @@ static void list_screen( int key ) {
         tui_hex( row, 67, WHITE_BLUE, p->bus, 2 );
         tui_hex( row, 72, WHITE_BLUE, p->dev, 2 );
         tui_hex( row, 77, WHITE_BLUE, p->fun, 2 );
+        if( p->changed ) {
+
+            tui_text( row, 49, CHANGED, "!" );
+        }
     }
+
+    snap_view( SNAP_PCI_LIST, 0, 0, 0, 0, 0 );
+    snap_draw( NULL, NULL );
 }
 
 
 int pci_screen( int key ) {
+
+    SnapRegion r;
 
     if( !pci_show_device ) {
 
@@ -436,6 +491,12 @@ int pci_screen( int key ) {
         cfg_page = 0;
         pci_show_device = 1;
         key = HKEY_NONE;
+
+        if( pci_region( curr_index, &r ) ) {
+
+            snap_view( r.space, r.bus, r.dev, r.fun, r.start, r.len );
+            snap_device();
+        }
     }
 
     return device_screen( key );

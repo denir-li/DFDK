@@ -273,6 +273,118 @@ static unsigned int cmos_access( struct lfddw_req_t *req ) {
 
 
 /*
+ * MSRs. One that does not exist raises an exception. As the compiler knows no
+ * __try, this registers the handler itself. It goes on at lfdd_msr_failed.
+ */
+int lfdd_msr_try( int write, unsigned int idx, unsigned long long *value );
+extern const char lfdd_msr_failed[];
+
+
+EXCEPTION_DISPOSITION lfdd_msr_fault( EXCEPTION_RECORD *record, void *frame, CONTEXT *context, void *dispatcher ) {
+
+    (void)record;
+    (void)frame;
+    (void)dispatcher;
+
+#ifdef __x86_64__
+    context->Rip = (ULONG_PTR)lfdd_msr_failed;
+#else
+    context->Eip = (ULONG_PTR)lfdd_msr_failed;
+#endif
+    return ExceptionContinueExecution;
+}
+
+
+#ifdef __x86_64__
+__asm__( ".text\n"
+         ".globl lfdd_msr_try\n"
+         ".globl lfdd_msr_failed\n"
+         ".def lfdd_msr_try; .scl 2; .type 32; .endef\n"
+         ".seh_proc lfdd_msr_try\n"
+         "lfdd_msr_try:\n"
+         "    .seh_handler lfdd_msr_fault, @except\n"
+         "    .seh_endprologue\n"
+         "    movl %ecx, %r10d\n"
+         "    movl %edx, %ecx\n"
+         "    testl %r10d, %r10d\n"
+         "    jnz 1f\n"
+         "    rdmsr\n"
+         "    movl %eax, (%r8)\n"
+         "    movl %edx, 4(%r8)\n"
+         "    xorl %eax, %eax\n"
+         "    ret\n"
+         "1:\n"
+         "    movl (%r8), %eax\n"
+         "    movl 4(%r8), %edx\n"
+         "    wrmsr\n"
+         "    xorl %eax, %eax\n"
+         "    ret\n"
+         "lfdd_msr_failed:\n"
+         "    movl $1, %eax\n"
+         "    ret\n"
+         "    .seh_endproc\n" );
+#else
+__asm__( ".text\n"
+         ".globl _lfdd_msr_try\n"
+         ".globl _lfdd_msr_failed\n"
+         "_lfdd_msr_try:\n"
+         "    pushl %edi\n"
+         "    pushl $_lfdd_msr_fault\n"
+         "    pushl %fs:0\n"
+         "    movl %esp, %fs:0\n"
+         "    movl 20(%esp), %ecx\n"
+         "    movl 24(%esp), %edi\n"
+         "    cmpl $0, 16(%esp)\n"
+         "    jne 1f\n"
+         "    rdmsr\n"
+         "    movl %eax, (%edi)\n"
+         "    movl %edx, 4(%edi)\n"
+         "    xorl %eax, %eax\n"
+         "    jmp 2f\n"
+         "1:\n"
+         "    movl (%edi), %eax\n"
+         "    movl 4(%edi), %edx\n"
+         "    wrmsr\n"
+         "    xorl %eax, %eax\n"
+         "2:\n"
+         "    popl %fs:0\n"
+         "    addl $4, %esp\n"
+         "    popl %edi\n"
+         "    ret\n"
+         "_lfdd_msr_failed:\n"
+         "    movl $1, %eax\n"
+         "    jmp 2b\n" );
+#endif
+
+
+static unsigned int msr_access( struct lfddw_req_t *req ) {
+
+    unsigned int cpu = (unsigned int)(req->addr >> 32);
+    unsigned long long value;
+    int failed;
+
+    if( (req->size != 8) || (cpu >= (sizeof( KAFFINITY ) * 8))
+        || !(KeQueryActiveProcessors() & ((KAFFINITY)1 << cpu)) ) {
+
+        return 0;
+    }
+
+    RtlCopyMemory( &value, req->data, 8 );
+    KeSetSystemAffinityThread( (KAFFINITY)1 << cpu );
+    failed = lfdd_msr_try( req->write, (unsigned int)req->addr, &value );
+    KeRevertToUserAffinityThread();
+
+    if( failed ) {
+
+        return 0;
+    }
+
+    RtlCopyMemory( req->data, &value, 8 );
+    return 8;
+}
+
+
+/*
  * Requests
  */
 static NTSTATUS complete( PIRP irp, NTSTATUS status, ULONG_PTR len ) {
@@ -332,6 +444,7 @@ static NTSTATUS NTAPI lfdd_ioctl( PDEVICE_OBJECT device, PIRP irp ) {
         case LFDDW_MEM:             req->size = mem_access( req );      break;
         case LFDDW_IO:              req->size = io_access( req );       break;
         case LFDDW_CMOS:            req->size = cmos_access( req );     break;
+        case LFDDW_MSR:             req->size = msr_access( req );      break;
         default:                    return complete( irp, STATUS_INVALID_PARAMETER, 0 );
     }
 

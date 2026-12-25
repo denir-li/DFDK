@@ -44,7 +44,8 @@ enum {
     BLACK_GREEN     = 0x28,
     BLACK_YELLOW    = 0x68,
     YELLOW_RED      = 0x4e,
-    YELLOW_BLACK    = 0x0e
+    YELLOW_BLACK    = 0x0e,
+    CHANGED         = 0x5f      /* differs from a saved file */
 };
 
 
@@ -56,6 +57,7 @@ typedef struct {
     uint8_t     dev;
     uint8_t     fun;
     uint8_t     pcie;
+    uint8_t     changed;
     char        ventxt[ LFDK_MAX_PCINAME + 1 ];
     char        devtxt[ LFDK_MAX_PCINAME + 1 ];
 
@@ -70,7 +72,12 @@ int  tui_text( int row, int col, unsigned char attr, const char *text );
 int  tui_textn( int row, int col, unsigned char attr, const char *text, int max );
 int  tui_hex( int row, int col, unsigned char attr, uint64_t value, int digits );
 int  tui_dec2( int row, int col, unsigned char attr, int value );
+int  tui_dec( int row, int col, unsigned char attr, int value );
 void tui_flush( void );
+
+char *text_add( char *to, const char *text );
+char *text_dec( char *to, int value );
+char *text_hex( char *to, uint64_t value, int digits );
 
 
 /* hexview.c: 16x16 byte editor shared by all four spaces */
@@ -94,7 +101,7 @@ void hex_width( int bytes_only );           /* call before the others   */
 int  hex_key( int key );                    /* 1: write hex_edit.value  */
 int  hex_address( int key, uint64_t *addr, int *input );
 void hex_offsets( int base, int first );
-void hex_bytes( const uint8_t *buf );
+void hex_bytes( const uint8_t *buf, const uint8_t *old );   /* old may be NULL */
 void hex_ascii( const uint8_t *buf );
 
 
@@ -111,7 +118,12 @@ extern int pci_show_device;
 int pci_scan( int maxbus );
 void pci_names( const char *path );
 int pci_screen( int key );
+int pci_offset( void );                     /* of the cursor            */
+void pci_goto( int page );
+void pci_mark( int i, int changed );
 
+void mem_goto( uint64_t addr );
+void io_goto( uint16_t port );
 void mem_leave( void );
 void mem_enter( void );
 int mem_screen( int key );
@@ -120,10 +132,59 @@ int io_screen( int key );
 int cmos_screen( int key );
 
 
+/* screen_msr.c */
+void msr_enter( void );
+void msr_leave( void );
+int msr_screen( int key );
+void msr_file_name( char *name );
+void msr_save( const char *name );
+void msr_compare( const char *name );
+void msr_next( void );
+
+
+/* screen_table.c: nonzero from table_screen() means go to the memory screen */
+void table_enter( void );
+int table_screen( int key );
+
+
+/* snapshot.c: saving and comparing */
+enum {
+
+    SNAP_NONE,
+    SNAP_PCI_LIST,
+    SNAP_PCI,
+    SNAP_MEM,
+    SNAP_IO,
+    SNAP_CMOS,
+    SNAP_MSR
+};
+
+typedef struct {
+
+    int         space;
+    int         bus, dev, fun;
+    uint64_t    start;
+    uint32_t    len;
+
+} SnapRegion;
+
+int  pci_region( int i, SnapRegion *r );    /* 0 after the last device  */
+void snap_view( int space, int bus, int dev, int fun, uint64_t start, uint32_t len );
+const uint8_t *snap_old( int space, int bus, int dev, int fun, uint64_t addr, const uint8_t *now );
+void snap_draw( const uint8_t *was, const uint8_t *now );
+void snap_device( void );
+int  snap_asking( void );
+void snap_answer( int key );
+void snap_key( int key );
+
+
 /*
  * lfdk.c: the whole program. The platform must be open, and closes itself
  * afterwards. Returns nonzero if a hardware access failed.
  */
 int lfdk_run( const char *pciids, int maxbus );
+
+/* Shown until the next key. The text has to stay where it is. */
+void lfdk_message( const char *text );
 
 #endif

@@ -24,7 +24,9 @@ enum {
     PCI_FUNC,
     MEM_SPACE_FUNC,
     IO_SPACE_FUNC,
-    CMOS_SPACE_FUNC
+    CMOS_SPACE_FUNC,
+    MSR_FUNC,
+    TABLE_FUNC
 };
 
 
@@ -37,7 +39,7 @@ static void base_screen( void ) {
     tui_clear( 1, 0, 22, 80, WHITE_BLUE );
 
     tui_clear( 23, 0, 1, 80, BLACK_WHITE );
-    tui_text( 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)emory (I)O CM(O)S (W)idth" );
+    tui_text( 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)em (I)O CM(O)S MS(R) (T)able (W)idth (S)ave Cmp(X)" );
 
     tui_clear( 24, 0, 1, 80, 0x07 );
 }
@@ -56,10 +58,19 @@ static void clock( void ) {
 }
 
 
+static const char *message;
+
+
+void lfdk_message( const char *text ) {
+
+    message = text;
+}
+
+
 int lfdk_run( const char *pciids, int maxbus ) {
 
     int key, failed, func = PCI_FUNC;
-    const char *text, *notice = NULL;
+    const char *text;
 
     base_screen();
     tui_flush();
@@ -75,13 +86,19 @@ int lfdk_run( const char *pciids, int maxbus ) {
         key = con_getkey();
         if( key != HKEY_NONE ) {
 
-            notice = NULL;
+            message = NULL;
         }
 
 
         //
         // Major function switch key binding
         //
+        if( snap_asking() ) {
+
+            snap_answer( key );
+            key = HKEY_NONE;
+        }
+
         switch( key ) {
 
             case 'q':
@@ -91,6 +108,7 @@ int lfdk_run( const char *pciids, int maxbus ) {
             case 'p':
             case 'P':
                 mem_leave();
+                msr_leave();
                 func = PCI_FUNC;
                 pci_show_device = 0;
                 break;
@@ -98,6 +116,7 @@ int lfdk_run( const char *pciids, int maxbus ) {
             case 'm':
             case 'M':
                 mem_leave();
+                msr_leave();
                 func = MEM_SPACE_FUNC;
                 mem_enter();
                 break;
@@ -105,6 +124,7 @@ int lfdk_run( const char *pciids, int maxbus ) {
             case 'i':
             case 'I':
                 mem_leave();
+                msr_leave();
                 func = IO_SPACE_FUNC;
                 io_enter();
                 break;
@@ -112,7 +132,26 @@ int lfdk_run( const char *pciids, int maxbus ) {
             case 'o':
             case 'O':
                 mem_leave();
+                msr_leave();
                 func = CMOS_SPACE_FUNC;
+                break;
+
+            case 'r':
+            case 'R':
+                mem_leave();
+                func = MSR_FUNC;
+                msr_enter();
+                break;
+
+            case 't':
+            case 'T':
+                mem_leave();
+                msr_leave();
+                func = TABLE_FUNC;
+                table_enter();
+
+                // Looking for them may have touched what is not readable
+                hal_notice();
                 break;
 
             case 'w':
@@ -133,11 +172,21 @@ draw:
         base_screen();
         clock();
 
+        snap_view( SNAP_NONE, 0, 0, 0, 0, 0 );
+
         switch( func ) {
 
             case MEM_SPACE_FUNC:    failed = mem_screen( key );     break;
             case IO_SPACE_FUNC:     failed = io_screen( key );      break;
             case CMOS_SPACE_FUNC:   failed = cmos_screen( key );    break;
+            case MSR_FUNC:          failed = msr_screen( key );     break;
+            case TABLE_FUNC:
+                failed = 0;
+                if( table_screen( key ) ) {
+
+                    func = MEM_SPACE_FUNC;
+                }
+                break;
             default:                failed = pci_screen( key );     break;
         }
 
@@ -146,15 +195,18 @@ draw:
             return 1;
         }
 
+        snap_key( key );
+
         // Stays until the next key
         text = hal_notice();
-        if( text && !notice ) {
+        if( text && !message ) {
 
-            notice = text;
+            message = text;
         }
-        if( notice ) {
+        if( message ) {
 
-            tui_text( 21, 0, YELLOW_RED, notice );
+            tui_clear( 21, 0, 1, TUI_COLS, WHITE_BLUE );
+            tui_text( 21, 0, YELLOW_RED, message );
         }
 
         tui_flush();

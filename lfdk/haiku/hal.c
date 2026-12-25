@@ -270,3 +270,10 @@ int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
     x86_read_page( addr, buf, size );
     return 0;
 }
+
+
+void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
+
+    (void)rsdp;
+    (void)smbios;
+}

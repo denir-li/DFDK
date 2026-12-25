@@ -64,7 +64,10 @@ enum {
 	LFDD_I2C_WRITE_BYTE,
 
 	LFDD_NVRAM_READ_BYTE,
-	LFDD_NVRAM_WRITE_BYTE
+	LFDD_NVRAM_WRITE_BYTE,
+
+	LFDD_MSR_READ,
+	LFDD_MSR_WRITE
 };
 
 
@@ -123,6 +126,15 @@ struct lfdd_i2c_t {
 
 	unsigned char	buf;
 	unsigned char	mass_buf[ LFDD_MASSBUF_SIZE ];
+};
+
+
+/* EIO if the CPU does not have it, ENXIO if there is no such CPU */
+struct lfdd_msr_t {
+
+    unsigned int        cpu;
+    unsigned int        idx;
+    unsigned long long  value;
 };
 
 

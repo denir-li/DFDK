@@ -124,7 +124,7 @@ void phys_write( uint64_t addr, uint32_t value, int size ) {
 
 unsigned int hal_caps( void ) {
 
-    return HAL_CAP_MEM64 | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
+    return HAL_CAP_MEM64 | HAL_CAP_MSR | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
 }
 
 
@@ -215,19 +215,15 @@ void sys_idle( void ) {
 
 
 /* path is relative to the root of the volume the program was started from */
-char *sys_load_file( const char *path, size_t *len ) {
+static EFI_FILE_HANDLE open_file( const char *path, UINT64 mode ) {
 
     static EFI_GUID image_guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
     static EFI_GUID fs_guid = EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID;
-    static EFI_GUID info_guid = EFI_FILE_INFO_ID;
-    static union { EFI_FILE_INFO info; char space[ 1024 ]; } u;
     EFI_BOOT_SERVICES *bs = st->BootServices;
     EFI_LOADED_IMAGE *loaded;
     EFI_FILE_IO_INTERFACE *fs;
     EFI_FILE_HANDLE root, file;
     CHAR16 name[ 64 ];
-    UINTN size = sizeof( u );
-    void *text = NULL;
     int i;
 
     for( i = 0 ; path[ i ] && (i < 63) ; i++ ) {
@@ -243,33 +239,98 @@ char *sys_load_file( const char *path, size_t *len ) {
         return NULL;
     }
 
-    if( !EFI_ERROR( root->Open( root, &file, name, EFI_FILE_MODE_READ, 0 ) ) ) {
+    if( EFI_ERROR( root->Open( root, &file, name, mode, 0 ) ) ) {
 
-        if( !EFI_ERROR( file->GetInfo( file, &info_guid, &size, &u ) ) ) {
-
-            size = u.info.FileSize;
-            if( !EFI_ERROR( bs->AllocatePool( EfiLoaderData, size, &text ) ) ) {
-
-                if( EFI_ERROR( file->Read( file, &size, text ) ) ) {
-
-                    bs->FreePool( text );
-                    text = NULL;
-                }
-                *len = size;
-            }
-        }
-        file->Close( file );
+        file = NULL;
     }
 
     root->Close( root );
+    return file;
+}
+
+
+char *sys_load_file( const char *path, size_t *len ) {
+
+    static EFI_GUID info_guid = EFI_FILE_INFO_ID;
+    static union { EFI_FILE_INFO info; char space[ 1024 ]; } u;
+    EFI_BOOT_SERVICES *bs = st->BootServices;
+    EFI_FILE_HANDLE file = open_file( path, EFI_FILE_MODE_READ );
+    UINTN size = sizeof( u );
+    void *text = NULL;
+
+    if( !file ) {
+
+        return NULL;
+    }
+
+    if( !EFI_ERROR( file->GetInfo( file, &info_guid, &size, &u ) ) ) {
+
+        size = u.info.FileSize;
+        if( !EFI_ERROR( bs->AllocatePool( EfiLoaderData, size, &text ) ) ) {
+
+            if( EFI_ERROR( file->Read( file, &size, text ) ) ) {
+
+                bs->FreePool( text );
+                text = NULL;
+            }
+            *len = size;
+        }
+    }
+
+    file->Close( file );
     return text;
 }
 
 
-static uint64_t find_rsdp( void ) {
+int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len ) {
 
-    static EFI_GUID acpi20 = { 0x8868e871, 0xe4f1, 0x11d3, { 0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 } };
-    const uint32_t *want = (const uint32_t *)&acpi20, *have;
+    EFI_FILE_HANDLE file;
+    UINTN size = len;
+    int failed;
+
+    // Opening does not make an existing file shorter
+    if( !off && (file = open_file( path, EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE )) ) {
+
+        file->Delete( file );
+    }
+
+    file = open_file( path, EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE );
+    if( !file ) {
+
+        return 1;
+    }
+
+    failed = EFI_ERROR( file->SetPosition( file, off ) )
+             || EFI_ERROR( file->Write( file, &size, (void *)buf ) ) || (size != len);
+    return EFI_ERROR( file->Close( file ) ) || failed;
+}
+
+
+long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
+
+    EFI_FILE_HANDLE file = open_file( path, EFI_FILE_MODE_READ );
+    UINTN size = len;
+
+    if( !file ) {
+
+        return -1;
+    }
+
+    // Beyond the end is an error on some firmware
+    if( EFI_ERROR( file->SetPosition( file, off ) ) || EFI_ERROR( file->Read( file, &size, buf ) ) ) {
+
+        size = 0;
+    }
+
+    file->Close( file );
+    return size;
+}
+
+
+/* Address of a table that the firmware announces, or 0 */
+static uint64_t find_table( const EFI_GUID *guid ) {
+
+    const uint32_t *want = (const uint32_t *)guid, *have;
     UINTN i;
 
     for( i = 0 ; i < st->NumberOfTableEntries ; i++ ) {
@@ -286,9 +347,24 @@ static uint64_t find_rsdp( void ) {
 }
 
 
+void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
+
+    static const EFI_GUID acpi20 = { 0x8868e871, 0xe4f1, 0x11d3, { 0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 } };
+    static const EFI_GUID smbios2 = { 0xeb9d2d31, 0x2d88, 0x11d3, { 0x9a, 0x16, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } };
+    static const EFI_GUID smbios3 = { 0xf2fd1544, 0x9794, 0x4a2c, { 0x99, 0x2e, 0xe5, 0xbb, 0xcf, 0x20, 0xe3, 0x94 } };
+
+    *rsdp = find_table( &acpi20 );
+    *smbios = find_table( &smbios3 );
+    if( !*smbios ) {
+
+        *smbios = find_table( &smbios2 );
+    }
+}
+
+
 EFI_STATUS EFIAPI efi_main( EFI_HANDLE handle, EFI_SYSTEM_TABLE *table ) {
 
-    uint64_t rsdp;
+    uint64_t rsdp, smbios;
     INTN mode;
 
     image = handle;
@@ -298,7 +374,7 @@ EFI_STATUS EFIAPI efi_main( EFI_HANDLE handle, EFI_SYSTEM_TABLE *table ) {
     // Started as a boot option there is a 5 minute watchdog
     st->BootServices->SetWatchdogTimer( 0, 0, 0, NULL );
 
-    rsdp = find_rsdp();
+    hal_firmware( &rsdp, &smbios );
     if( rsdp ) {
 
         x86_find_ecam( rsdp );

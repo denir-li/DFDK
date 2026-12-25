@@ -185,7 +185,7 @@ void phys_write( uint64_t addr, uint32_t value, int size ) {
 
 unsigned int hal_caps( void ) {
 
-    return (paging ? HAL_CAP_MEM64 : 0) | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
+    return HAL_CAP_MSR | (paging ? HAL_CAP_MEM64 : 0) | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
 }
 
 
@@ -390,6 +390,33 @@ char *sys_load_file( const char *path, size_t *len ) {
     (void)path;
     *len = module_len;
     return module;
+}
+
+
+int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len ) {
+
+    (void)path;
+    (void)off;
+    (void)buf;
+    (void)len;
+    return 1;
+}
+
+
+long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
+
+    (void)path;
+    (void)off;
+    (void)buf;
+    (void)len;
+    return -1;
+}
+
+
+void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
+
+    (void)rsdp;
+    (void)smbios;
 }
 
 
