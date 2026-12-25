@@ -21,6 +21,7 @@ The screens are shared; each platform only provides the functions in `lfdk/hal.h
 | Linux | `make -C lfdk` | root; `lfdd_drv.ko` from the same version is optional | tested on kernel 6.8 in QEMU |
 | FreeBSD | `make -C lfdk freebsd` | root, `kern.securelevel` 0 or lower; no driver to build | tested on 14.2 amd64 in QEMU |
 | Haiku | `make -C lfdk haiku` | `pkgman install ncurses6_devel`; uses the system's `poke` driver | tested on R1/beta5 x86_64 in QEMU |
+| Windows x64 | `make -C lfdk windows` | `gcc-mingw-w64-x86-64`; administrator, `lfdd.sys` signed by yourself | 32-bit build tested on ReactOS 0.4.16 in QEMU, 64-bit build not yet run |
 | UEFI x64 | `make -C lfdk uefi` | `gnu-efi`, `gcc-mingw-w64-x86-64` | prototype, tested with OVMF |
 | BIOS, no OS | `make -C lfdk multiboot` | `gcc` with `-m32`; GRUB or another Multiboot loader | tested with GRUB 2.12 in QEMU |
 | DOS | `make -C lfdk dos` | DJGPP; CWSDPMI.EXE or another DPMI host to run | prototype, compiles, not yet run |
@@ -51,6 +52,44 @@ UEFI looks for `pci.ids` in the root of the volume it was started from, DOS in t
 * Without lfdd only the PCI devices known to the kernel are listed. `echo 1 > /sys/bus/pci/rescan` looks for new ones.
 
 To build and load the driver: `make`, then `sudo insmod bin/lfdd_drv.ko`.
+
+## Windows
+
+`lfdk.exe` loads `lfdd.sys` from its own directory and removes it when it ends. `pci.ids`
+belongs there too. Run it as administrator. The driver only opens for processes with the
+privilege to load drivers, so other users cannot get at the hardware through it.
+
+Windows x64 only loads signed drivers. For a **test computer**, sign it yourself:
+
+1. `powershell -ExecutionPolicy Bypass -File sign.ps1`
+2. Switch Secure Boot off in the firmware setup.
+3. `bcdedit /set testsigning on` as administrator, then restart. With BitLocker, have the recovery key at hand.
+
+`bcdedit /set testsigning off` goes back. To sign on Linux instead:
+
+```
+openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 \
+    -subj "/CN=LFDK Test Signing" -addext "extendedKeyUsage=codeSigning"
+osslsigncode sign -h sha256 -certs cert.pem -key key.pem -in lfdd.sys -out signed.sys
+```
+
+Windows refuses to map some addresses, such as its own page tables. The screen then says so.
+
+### Windows PE
+
+`winpe.cmd` makes media that start `lfdk` directly, and leaves the Windows on the computer
+alone. It needs the Windows ADK with the Windows PE add-on. As administrator, in the
+"Deployment and Imaging Tools Environment":
+
+```
+winpe.cmd /iso C:\winpe-lfdk C:\lfdk.iso
+winpe.cmd /ufd C:\winpe-lfdk E:
+```
+
+`/ufd` **erases** the USB drive. The driver gets signed and test signing is enabled on the
+media, but Secure Boot still has to be off.
+
+A 32-bit version: `make -C lfdk -B windows WIN_CC=i686-w64-mingw32-gcc`.
 
 ## Starting from GRUB (UEFI)
 

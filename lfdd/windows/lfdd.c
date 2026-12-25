@@ -1,0 +1,376 @@
+/*
+ * LFDD - Linux Firmware Debug Driver
+ * File: windows/lfdd.c
+ *
+ * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
+ *
+ * This software is licensed under the terms of the GNU General Public
+ * License version 2, as published by the Free Software Foundation, and
+ * may be copied, distributed, and modified under those terms.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ */
+/*
+ * Windows driver for lfdk.exe. It gives access to all of the hardware, so it
+ * only opens for processes that may load drivers anyway: SeLoadDriverPrivilege
+ * has to be enabled, which administrators can do and nobody else.
+ *
+ * Built with MinGW-w64, which has no structured exception handling for C.
+ * All addresses are checked before they are used.
+ */
+#include <ntddk.h>
+#include <cpuid.h>
+#include <stdint.h>
+
+#include "../../lfdk/x86/x86.h"
+#include "lfddw.h"
+
+
+#define CMOS_ADDR_PORT      0x70
+#define CMOS_DATA_PORT      0x71
+#define CR4_PAE             0x20
+
+/* Not in the headers of MinGW-w64, or not in every Windows */
+#define COPY_PHYSICAL       0x01
+typedef NTSTATUS (NTAPI *CopyMemory_t)( PVOID, PHYSICAL_ADDRESS, SIZE_T, ULONG, SIZE_T * );
+typedef PVOID (NTAPI *MapIoSpaceEx_t)( PHYSICAL_ADDRESS, SIZE_T, ULONG );
+
+NTHALAPI ULONG NTAPI HalGetBusDataByOffset( BUS_DATA_TYPE, ULONG, ULONG, PVOID, ULONG, ULONG );
+NTHALAPI ULONG NTAPI HalSetBusDataByOffset( BUS_DATA_TYPE, ULONG, ULONG, PVOID, ULONG, ULONG );
+
+static CopyMemory_t copy_memory;            /* Windows 8.1 */
+static MapIoSpaceEx_t map_io_space_ex;      /* Windows 10  */
+static unsigned long long phys_limit;       /* first address the CPU cannot reach */
+
+
+DRIVER_INITIALIZE DriverEntry;
+
+
+/*
+ * Physical memory
+ */
+static unsigned long long get_phys_limit( void ) {
+
+    unsigned int eax = 0, ebx, ecx, edx;
+    unsigned int bits = 36;
+
+#ifdef __i386__
+    // Without PAE, Windows would drop the upper half of an address
+    uint32_t cr4;
+
+    __asm__ __volatile__( "movl %%cr4, %0" : "=r"( cr4 ) );
+    if( !(cr4 & CR4_PAE) ) {
+
+        return 0x100000000ull;
+    }
+#endif
+
+    if( __get_cpuid( 0x80000008, &eax, &ebx, &ecx, &edx ) && (eax & 0xff) ) {
+
+        bits = eax & 0xff;
+    }
+
+    return 1ull << bits;
+}
+
+
+static int is_ram( unsigned long long addr, unsigned int len ) {
+
+    PPHYSICAL_MEMORY_RANGE ranges = MmGetPhysicalMemoryRanges(), r;
+    int found = 0;
+
+    if( !ranges ) {
+
+        return 0;
+    }
+
+    for( r = ranges ; r->NumberOfBytes.QuadPart ; r++ ) {
+
+        if( (addr >= (unsigned long long)r->BaseAddress.QuadPart)
+            && ((addr + len) <= (unsigned long long)(r->BaseAddress.QuadPart + r->NumberOfBytes.QuadPart)) ) {
+
+            found = 1;
+        }
+    }
+
+    ExFreePool( ranges );
+    return found;
+}
+
+
+/* A piece within one page. Returns 0 if Windows does not allow it. */
+static unsigned int mem_piece( int write, unsigned long long addr, unsigned char *data, unsigned int len ) {
+
+    PHYSICAL_ADDRESS phys;
+    volatile unsigned char *p;
+    SIZE_T done = 0;
+    unsigned int i;
+    int ram;
+
+    if( addr >= phys_limit ) {
+
+        return 0;
+    }
+
+    phys.QuadPart = addr;
+    ram = is_ram( addr, len );
+
+    if( ram && !write && copy_memory ) {
+
+        return (NT_SUCCESS( copy_memory( data, phys, len, COPY_PHYSICAL, &done ) ) && (done == len)) ? len : 0;
+    }
+
+    // RAM has to be mapped the way Windows uses it, everything else uncached
+    if( map_io_space_ex ) {
+
+        p = map_io_space_ex( phys, len, PAGE_READWRITE | (ram ? 0 : PAGE_NOCACHE) );
+    }
+    else {
+
+        p = MmMapIoSpace( phys, len, ram ? MmCached : MmNonCached );
+    }
+    if( !p ) {
+
+        return 0;
+    }
+
+    for( i = 0 ; i < len ; i++ ) {
+
+        if( write ) {
+
+            p[ i ] = data[ i ];
+        }
+        else {
+
+            data[ i ] = p[ i ];
+        }
+    }
+
+    MmUnmapIoSpace( (PVOID)p, len );
+    return len;
+}
+
+
+static unsigned int mem_access( struct lfddw_req_t *req ) {
+
+    unsigned int done, len, total = 0;
+
+    if( (req->addr + req->size) < req->addr ) {
+
+        return 0;
+    }
+
+    // At most two pieces, split at the page boundary
+    for( done = 0 ; done < req->size ; done += len ) {
+
+        len = PAGE_SIZE - (unsigned int)((req->addr + done) & (PAGE_SIZE - 1));
+        if( len > (req->size - done) ) {
+
+            len = req->size - done;
+        }
+        total += mem_piece( req->write, req->addr + done, req->data + done, len );
+    }
+
+    return total;
+}
+
+
+/*
+ * PCI, through the HAL, which shares its lock with everybody else. Only the
+ * first 256 bytes: some HALs wrap around instead of failing after them.
+ */
+static unsigned int pci_access( struct lfddw_req_t *req ) {
+
+    PCI_SLOT_NUMBER slot;
+    ULONG bus = (ULONG)(req->addr >> 20) & 0xff;
+    ULONG reg = (ULONG)req->addr & 0xfff;
+
+    if( (req->addr >> 28) || ((reg + req->size) > 0x100) ) {
+
+        return 0;
+    }
+
+    slot.u.AsULONG = 0;
+    slot.u.bits.DeviceNumber = (ULONG)(req->addr >> 15) & 0x1f;
+    slot.u.bits.FunctionNumber = (ULONG)(req->addr >> 12) & 0x07;
+
+    return req->write ? HalSetBusDataByOffset( PCIConfiguration, bus, slot.u.AsULONG, req->data, reg, req->size )
+                      : HalGetBusDataByOffset( PCIConfiguration, bus, slot.u.AsULONG, req->data, reg, req->size );
+}
+
+
+/*
+ * I/O ports and CMOS
+ */
+static unsigned int io_access( struct lfddw_req_t *req ) {
+
+    unsigned int i;
+
+    if( req->addr > 0xffff ) {
+
+        return 0;
+    }
+
+    for( i = 0 ; i < req->size ; i++ ) {
+
+        if( req->write ) {
+
+            x86_outb( req->data[ i ], (uint16_t)(req->addr + i) );
+        }
+        else {
+
+            req->data[ i ] = x86_inb( (uint16_t)(req->addr + i) );
+        }
+    }
+
+    return req->size;
+}
+
+
+static unsigned int cmos_access( struct lfddw_req_t *req ) {
+
+    unsigned int i;
+    KIRQL irql;
+
+    if( (req->addr + req->size) > 0x100 ) {
+
+        return 0;
+    }
+
+    for( i = 0 ; i < req->size ; i++ ) {
+
+        // Nothing on this CPU may come between index and data
+        KeRaiseIrql( HIGH_LEVEL, &irql );
+        x86_outb( (uint8_t)(req->addr + i), CMOS_ADDR_PORT );
+        if( req->write ) {
+
+            x86_outb( req->data[ i ], CMOS_DATA_PORT );
+        }
+        else {
+
+            req->data[ i ] = x86_inb( CMOS_DATA_PORT );
+        }
+
+        // Bit 7 of the index masks NMI, do not leave it set
+        x86_outb( 0x0d, CMOS_ADDR_PORT );
+        x86_inb( CMOS_DATA_PORT );
+        KeLowerIrql( irql );
+    }
+
+    return req->size;
+}
+
+
+/*
+ * Requests
+ */
+static NTSTATUS complete( PIRP irp, NTSTATUS status, ULONG_PTR len ) {
+
+    irp->IoStatus.Status = status;
+    irp->IoStatus.Information = len;
+    IoCompleteRequest( irp, IO_NO_INCREMENT );
+    return status;
+}
+
+
+static NTSTATUS NTAPI lfdd_create( PDEVICE_OBJECT device, PIRP irp ) {
+
+    LUID luid;
+
+    (void)device;
+    luid.LowPart = SE_LOAD_DRIVER_PRIVILEGE;
+    luid.HighPart = 0;
+
+    return complete( irp, SeSinglePrivilegeCheck( luid, irp->RequestorMode ) ? STATUS_SUCCESS
+                                                                            : STATUS_ACCESS_DENIED, 0 );
+}
+
+
+static NTSTATUS NTAPI lfdd_close( PDEVICE_OBJECT device, PIRP irp ) {
+
+    (void)device;
+    return complete( irp, STATUS_SUCCESS, 0 );
+}
+
+
+static NTSTATUS NTAPI lfdd_ioctl( PDEVICE_OBJECT device, PIRP irp ) {
+
+    PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation( irp );
+    struct lfddw_req_t *req = irp->AssociatedIrp.SystemBuffer;
+
+    (void)device;
+
+    if( sp->Parameters.DeviceIoControl.IoControlCode != LFDDW_IOCTL ) {
+
+        return complete( irp, STATUS_INVALID_DEVICE_REQUEST, 0 );
+    }
+
+    if( (sp->Parameters.DeviceIoControl.InputBufferLength != sizeof( *req ))
+        || (sp->Parameters.DeviceIoControl.OutputBufferLength != sizeof( *req ))
+        || !req->size || (req->size > LFDDW_DATA_SIZE) || (req->write > 1) ) {
+
+        return complete( irp, STATUS_INVALID_PARAMETER, 0 );
+    }
+
+    switch( req->space ) {
+
+        case LFDDW_VERSION_CHECK:   req->addr = LFDDW_VERSION;          break;
+        case LFDDW_PCI:             req->size = pci_access( req );      break;
+        case LFDDW_MEM:             req->size = mem_access( req );      break;
+        case LFDDW_IO:              req->size = io_access( req );       break;
+        case LFDDW_CMOS:            req->size = cmos_access( req );     break;
+        default:                    return complete( irp, STATUS_INVALID_PARAMETER, 0 );
+    }
+
+    return complete( irp, STATUS_SUCCESS, sizeof( *req ) );
+}
+
+
+static VOID NTAPI lfdd_unload( PDRIVER_OBJECT driver ) {
+
+    UNICODE_STRING link = RTL_CONSTANT_STRING( L"\\DosDevices\\lfdd" );
+
+    IoDeleteSymbolicLink( &link );
+    IoDeleteDevice( driver->DeviceObject );
+}
+
+
+NTSTATUS NTAPI DriverEntry( PDRIVER_OBJECT driver, PUNICODE_STRING path ) {
+
+    UNICODE_STRING name = RTL_CONSTANT_STRING( L"\\Device\\lfdd" );
+    UNICODE_STRING link = RTL_CONSTANT_STRING( L"\\DosDevices\\lfdd" );
+    UNICODE_STRING copy = RTL_CONSTANT_STRING( L"MmCopyMemory" );
+    UNICODE_STRING map = RTL_CONSTANT_STRING( L"MmMapIoSpaceEx" );
+    PDEVICE_OBJECT device;
+    NTSTATUS status;
+
+    (void)path;
+
+    phys_limit = get_phys_limit();
+    copy_memory = (CopyMemory_t)MmGetSystemRoutineAddress( &copy );
+    map_io_space_ex = (MapIoSpaceEx_t)MmGetSystemRoutineAddress( &map );
+
+    driver->MajorFunction[ IRP_MJ_CREATE ] = lfdd_create;
+    driver->MajorFunction[ IRP_MJ_CLOSE ] = lfdd_close;
+    driver->MajorFunction[ IRP_MJ_DEVICE_CONTROL ] = lfdd_ioctl;
+    driver->DriverUnload = lfdd_unload;
+
+    status = IoCreateDevice( driver, 0, &name, FILE_DEVICE_UNKNOWN, FILE_DEVICE_SECURE_OPEN, FALSE, &device );
+    if( !NT_SUCCESS( status ) ) {
+
+        return status;
+    }
+
+    status = IoCreateSymbolicLink( &link, &name );
+    if( !NT_SUCCESS( status ) ) {
+
+        IoDeleteDevice( device );
+    }
+
+    return status;
+}

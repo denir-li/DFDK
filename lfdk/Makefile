@@ -4,6 +4,8 @@
 # DOS (DJGPP):      make dos
 # UEFI x64:         make uefi     (needs gnu-efi headers and MinGW-w64)
 # BIOS, from GRUB:  make multiboot
+# Windows x64:      make windows  (needs MinGW-w64, with its ddk headers)
+#   32-bit:         make windows WIN_CC=i686-w64-mingw32-gcc
 #
 # hal.h describes what a platform has to provide.
 
@@ -29,6 +31,14 @@ MB_CFLAGS	=   -m32 -march=i386 -mtune=generic -O2 -Wall -Wextra -ffreestanding -
 MB_LDFLAGS	=   -m32 -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
 			-Wl,-z,noexecstack -Wl,--no-warn-rwx-segments -Wl,-T,multiboot/link.ld
 
+WIN_CC		=   x86_64-w64-mingw32-gcc
+WIN_CFLAGS	=   -O2 -Wall -Wextra -D_WIN32_WINNT=0x0601
+# The ddk headers are next to windows.h, but not in the search path
+WIN_DDK		=   $(dir $(shell printf '\043include <windows.h>\n' | $(WIN_CC) -M -x c - | tr ' ' '\n' | grep '/windows\.h$$'))ddk
+WIN_ENTRY	=   $(if $(findstring i686,$(WIN_CC)),_DriverEntry@8,DriverEntry)
+SYS_CFLAGS	=   $(WIN_CFLAGS) -ffreestanding -fno-stack-protector -fno-asynchronous-unwind-tables -mno-stack-arg-probe
+SYS_LDFLAGS	=   -nostdlib -Wl,--subsystem,native -Wl,-e,$(WIN_ENTRY) -Wl,--dynamicbase -Wl,--nxcompat
+
 CORE		=   lfdk.c tui.c hexview.c pciids.c screen_pci.c screen_mem.c
 HDRS		=   lfdk.h hal.h ../lfdd/lfdd.h x86/x86.h posix/posix.h haiku/poke.h linux/direct.h
 
@@ -44,6 +54,7 @@ haiku: lfdk-haiku
 dos: lfdk.exe
 uefi: lfdk.efi
 multiboot: lfdk.elf
+windows: windows/lfdk.exe windows/lfdd.sys
 
 lfdk: $(CORE) $(LINUX_SRC) $(HDRS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(CORE) $(LINUX_SRC) $(LDLIBS)
@@ -63,7 +74,13 @@ lfdk.efi: $(CORE) $(BARE_SRC) uefi/main.c $(HDRS)
 lfdk.elf: $(CORE) $(MB_SRC) multiboot/link.ld multiboot/serial.h $(HDRS)
 	$(CC) $(MB_CFLAGS) $(MB_LDFLAGS) -s -o $@ $(CORE) $(MB_SRC)
 
-clean:
-	rm -f *.o lfdk lfdk-freebsd lfdk-haiku lfdk.exe lfdk.efi lfdk.elf
+windows/lfdk.exe: $(CORE) windows/main.c x86/ecam.c ../lfdd/windows/lfddw.h $(HDRS)
+	$(WIN_CC) $(WIN_CFLAGS) -static -s -o $@ $(CORE) windows/main.c x86/ecam.c
 
-.PHONY: all freebsd haiku dos uefi multiboot clean
+windows/lfdd.sys: ../lfdd/windows/lfdd.c ../lfdd/windows/lfddw.h x86/x86.h
+	$(WIN_CC) $(SYS_CFLAGS) $(SYS_LDFLAGS) -isystem $(WIN_DDK) -s -o $@ $< -lntoskrnl -lhal
+
+clean:
+	rm -f *.o lfdk lfdk-freebsd lfdk-haiku lfdk.exe lfdk.efi lfdk.elf windows/lfdk.exe windows/lfdd.sys
+
+.PHONY: all freebsd haiku dos uefi multiboot windows clean

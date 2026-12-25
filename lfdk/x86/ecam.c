@@ -140,12 +140,18 @@ void x86_find_ecam( uint64_t rsdp ) {
         // First allocation structure of segment 0
         if( (phys_read( entry + 4, 4 ) >= 60) && !phys_read( entry + 52, 2 ) ) {
 
-            ecam_base = phys_read( entry + 44, 8 );
-            ecam_first = phys_read8( entry + 54 );
-            ecam_last = phys_read8( entry + 55 );
+            x86_set_ecam( phys_read( entry + 44, 8 ), phys_read8( entry + 54 ), phys_read8( entry + 55 ) );
         }
         return;
     }
+}
+
+
+void x86_set_ecam( uint64_t base, int first, int last ) {
+
+    ecam_base = base;
+    ecam_first = first;
+    ecam_last = last;
 }
 
 

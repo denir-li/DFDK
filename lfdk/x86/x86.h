@@ -38,6 +38,9 @@ void phys_write8( uint64_t addr, uint8_t value );
 void x86_find_ecam( uint64_t rsdp );
 int x86_has_ecam( void );
 
+/* If the platform knows it already. base is the address of bus 0. */
+void x86_set_ecam( uint64_t base, int first, int last );
+
 /* Physical address of a register, 0 if it is not reachable through ECAM */
 uint64_t x86_ecam_addr( int bus, int dev, int fun, int reg );
 
