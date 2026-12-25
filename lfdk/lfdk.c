@@ -59,6 +59,7 @@ static void clock( void ) {
 int lfdk_run( const char *pciids, int maxbus ) {
 
     int key, failed, func = PCI_FUNC;
+    const char *text, *notice = NULL;
 
     base_screen();
     tui_flush();
@@ -72,6 +73,10 @@ int lfdk_run( const char *pciids, int maxbus ) {
     for( ; ; ) {
 
         key = con_getkey();
+        if( key != HKEY_NONE ) {
+
+            notice = NULL;
+        }
 
 
         //
@@ -129,6 +134,17 @@ draw:
         if( failed ) {
 
             return 1;
+        }
+
+        // Stays until the next key
+        text = hal_notice();
+        if( text && !notice ) {
+
+            notice = text;
+        }
+        if( notice ) {
+
+            tui_text( 21, 0, YELLOW_RED, notice );
         }
 
         tui_flush();

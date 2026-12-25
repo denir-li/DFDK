@@ -24,9 +24,9 @@ EFI_CFLAGS	=   -O2 -Wall -Wextra -ffreestanding -fshort-wchar -fno-stack-protect
 EFI_LDFLAGS	=   -nostdlib -shared -Wl,-Bsymbolic -Wl,--subsystem,10 -Wl,-e,efi_main
 
 CORE		=   lfdk.c tui.c hexview.c pciids.c screen_pci.c screen_mem.c
-HDRS		=   lfdk.h hal.h ../lfdd/lfdd.h x86/x86.h posix/posix.h haiku/poke.h
+HDRS		=   lfdk.h hal.h ../lfdd/lfdd.h x86/x86.h posix/posix.h haiku/poke.h linux/direct.h
 
-LINUX_SRC	=   posix/curses.c linux/hal.c x86/cmos.c
+LINUX_SRC	=   posix/curses.c linux/hal.c linux/direct.c
 FREEBSD_SRC	=   posix/curses.c freebsd/hal.c x86/io.c x86/cmos.c
 HAIKU_SRC	=   posix/curses.c haiku/hal.c x86/io.c x86/cmos.c x86/ecam.c
 BARE_SRC	=   x86/x86.c x86/ecam.c x86/io.c x86/cmos.c

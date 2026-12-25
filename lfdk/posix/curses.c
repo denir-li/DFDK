@@ -47,6 +47,27 @@ int posix_fail( void ) {
 }
 
 
+static const char *notice;
+
+
+void posix_notice( const char *text ) {
+
+    if( !notice ) {
+
+        notice = text;
+    }
+}
+
+
+const char *hal_notice( void ) {
+
+    const char *text = notice;
+
+    notice = NULL;
+    return text;
+}
+
+
 /*
  * Screen and keyboard, through ncurses
  */
@@ -157,7 +178,8 @@ static void usage( void ) {
     fprintf( stderr, "\t-n\tFilename of PCI Name Database, default is %s\n", platform_pciids[ 0 ] );
     if( platform_device ) {
 
-        fprintf( stderr, "\t-d\tDevice name of Linux Firmware Debug Driver, default is %s\n", platform_device );
+        fprintf( stderr, "\t-d\tDevice name of Linux Firmware Debug Driver, default is %s if present,\n"
+                         "\t\tnone to go without it\n", platform_device );
     }
     fprintf( stderr, "\t-b\tMaximum PCI Bus number to scan, default is 255\n" );
     fprintf( stderr, "\t-h\tprint this message.\n\n" );

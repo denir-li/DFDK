@@ -38,6 +38,12 @@
 unsigned int hal_caps( void );
 const char *hal_error( void );
 
+/*
+ * An access that the system refuses does not end the program: reads give
+ * 0xFF, writes do nothing, and this returns the reason once (else NULL).
+ */
+const char *hal_notice( void );
+
 
 /* PCI configuration space, reg is 0 - 4095. page selects 256 bytes. */
 int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value );

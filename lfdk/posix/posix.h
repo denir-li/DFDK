@@ -30,4 +30,8 @@ void platform_close( void );
 /* Sets platform_error from errno, returns 1 */
 int posix_fail( void );
 
+/* For hal_notice(). The first one of a screen update is shown. */
+void posix_notice( const char *text );
+#define POSIX_DENIED    "denied by the kernel (lockdown / Secure Boot?)"
+
 #endif

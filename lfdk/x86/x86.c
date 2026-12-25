@@ -127,3 +127,9 @@ const char *hal_error( void ) {
 
     return "";
 }
+
+
+const char *hal_notice( void ) {
+
+    return NULL;
+}

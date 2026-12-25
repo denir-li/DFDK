@@ -3,9 +3,11 @@
 Fork to fix for Ubuntu 24.04 LTS (Kernel 6.8), how to use:
 
 1. sudo apt-get -y install libncurses5-dev
-2. make
-3. sudo insmod bin/lfdd_drv.ko
-4. sudo bin/lfdk
+2. make -C lfdk
+3. sudo lfdk/lfdk
+
+This needs no kernel module, so nothing has to be rebuilt after a kernel update.
+The lfdd driver is optional and used when it is loaded, see [Linux](#linux).
 
 If you have any questions, please feel free to contact me by E-Mail - Denir Li (<denir.li@gmail.com>).
 
@@ -16,7 +18,7 @@ The screens are shared; each platform only provides the functions in `lfdk/hal.h
 
 | Platform | Build | Needs | Status |
 |---|---|---|---|
-| Linux | `make` | `lfdd_drv.ko` from the same version | tested on kernel 6.8 in QEMU |
+| Linux | `make -C lfdk` | root; `lfdd_drv.ko` from the same version is optional | tested on kernel 6.8 in QEMU |
 | FreeBSD | `make -C lfdk freebsd` | root, `kern.securelevel` 0 or lower; no driver to build | tested on 14.2 amd64 in QEMU |
 | Haiku | `make -C lfdk haiku` | `pkgman install ncurses6_devel`; uses the system's `poke` driver | tested on R1/beta5 x86_64 in QEMU |
 | UEFI x64 | `make -C lfdk uefi` | `gnu-efi`, `gcc-mingw-w64-x86-64` | prototype, tested with OVMF |
@@ -28,6 +30,26 @@ program in `lfdk/` to use the copy there. The PCIe extended configuration space 
 needs a BIOS boot: it is found through the ACPI tables in the BIOS area.
 
 UEFI looks for `pci.ids` in the root of the volume it was started from, DOS in the directory of `lfdk.exe`.
+
+## Linux
+
+`lfdk` uses `/dev/lfdd` if it exists. `-d none` ignores it. The difference:
+
+| | without lfdd | without lfdd, lockdown | with lfdd |
+|---|---|---|---|
+| PCI configuration space, read | yes | yes | yes |
+| PCI configuration space, write | yes | no | yes |
+| I/O ports, CMOS | yes | no | yes |
+| MMIO, ROM | yes | no | yes |
+| System RAM, read | yes | yes | yes |
+| System RAM, write | no | no | yes |
+
+* When the kernel refuses an access, the screen says so; the bytes then show as `FF`.
+* Lockdown is usually switched on by Secure Boot. It also refuses modules that are not signed with an enrolled key.
+* Kernels with `CONFIG_IO_STRICT_DEVMEM` refuse MMIO that a driver is using. Boot with `iomem=relaxed` to allow it.
+* Without lfdd only the PCI devices known to the kernel are listed. `echo 1 > /sys/bus/pci/rescan` looks for new ones.
+
+To build and load the driver: `make`, then `sudo insmod bin/lfdd_drv.ko`.
 
 ## Keys
 
