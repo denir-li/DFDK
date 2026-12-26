@@ -303,9 +303,9 @@ int hal_io_write( uint16_t port, uint32_t value, int size ) {
 }
 
 
-int hal_io_read8( uint16_t port, uint8_t *value ) {
+int hal_io_read( uint16_t port, uint32_t *value, int size ) {
 
-    *value = x86_inb( port );
+    *value = x86_in( port, size );
     return 0;
 }
 

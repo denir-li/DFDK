@@ -31,7 +31,7 @@ DFDK 分支自 Merck Hung 的 [LFDK (Linux Firmware Debug Kit)](https://sourcefo
 | Windows x64 | `make -C dfdk windows` | `gcc-mingw-w64-x86-64`；系統管理員權限、自行簽署的 `dfdd.sys` | 32 位元版已在 QEMU 中的 ReactOS 0.4.16 測試，64 位元版尚未執行過 |
 | UEFI x64 | `make -C dfdk uefi` | `gnu-efi`、`gcc-mingw-w64-x86-64` | 原型，已用 OVMF 測試 |
 | BIOS（無作業系統） | `make -C dfdk multiboot` | 支援 `-m32` 的 `gcc`；GRUB 或其他 Multiboot 載入器 | 已在 QEMU 中以 GRUB 2.12 測試 |
-| DOS | `make -C dfdk dos` | DJGPP；執行時需要 CWSDPMI.EXE 或其他 DPMI host | 原型，可編譯，尚未執行過 |
+| DOS | `make -C dfdk dos` | DJGPP；執行時需要 CWSDPMI.EXE 或其他 DPMI host | 已在 QEMU 中的 FreeDOS 1.1 搭配 CWSDPMI r7 測試 |
 
 FreeBSD 會讀取 `pciids` 套件的 `pci.ids`，沒有的話改用基本系統的 `pci_vendors`。
 Haiku 在目前目錄尋找 `pci.ids`（`-n` 可指定其他檔案）；在 `dfdk/` 目錄中啟動程式即可使用該處的檔案。
@@ -161,7 +161,7 @@ menuentry "DFDK" {
 
 ## 按鍵
 
-* `P` PCI 清單、`M` 記憶體、`I` I/O port、`O` CMOS、`R` MSR、`T` ACPI 與 SMBIOS 表格、`U` SMBus 與記憶體模組、`V` UEFI 變數、`H` 說明、`Q` 離開
+* `P` PCI 清單、`M` 記憶體、`I` I/O port、`O` CMOS、`R` MSR、`T` ACPI 與 SMBIOS 表格、`U` SMBus 與記憶體模組、`V` UEFI 變數、`K` 晶片（Super I/O、Index/Data port、TCO 看門狗）、`H` 說明、`Q` 離開
 * `L` 在 PCI 畫面解析裝置的暫存器內容，見下文
 * `/` 搜尋，見下文
 * `S` 存檔、`X` 與存檔比較、`N` 跳到下一個差異，見下文
@@ -205,6 +205,26 @@ menuentry "DFDK" {
 * 伺服器常將記憶體模組接到 CPU 的記憶體控制器或 BMC，這類模組在此看不到。
 * 如果晶片組禁止寫入 50h-57h，DDR5 模組只能讀到前 128 位元組。
 
+### 晶片：Super I/O、Index/Data port
+
+按 `K` 顯示清單。按 Enter 之前不會存取任何硬體。
+
+* **2Eh 或 4Eh 的 Super I/O**：可辨識 Nuvoton/Winbond、ITE、Fintek、SMSC/Microchip、NSC，以及 ASPEED BMC 內建的 Super I/O，並顯示單一 logical device 的 256 個暫存器。`[` 與 `]` 切換 device，旁邊會列出位址、IRQ 與是否啟用。
+* **Index/Data port**：其他任意一組，例如硬體監控的 295h/296h。輸入十六進位的 index port，data port 固定為下一個埠。
+* 可以和其他畫面一樣修改數值，每次一個位元組。`S`、`X`、`N`、`/` 也都能用。
+
+尋找晶片時，會對該埠寫入各家已知的解鎖碼。每次存取後都會關閉晶片的設定模式，並還原原本選取的 device。不會存取 Super I/O 的暫存器 AAh，因為這個數值會關閉許多晶片的設定模式。
+
+**作業系統的驅動程式可能同時使用同一組埠**，例如硬體監控的驅動程式。需要確保數值正確時，請先卸載它。
+
+### TCO 看門狗
+
+同樣在 `K` 之下：以文字說明 Intel 晶片組內建的看門狗，每秒重新讀取。顯示計時器是否在跑、剩餘時間，以及到期後電腦會不會重新開機（NO_REBOOT）。不會寫入任何內容。
+
+* 支援從最早的 ICH 到目前的 PCH，以及 Atom C2000/C3000
+* 100、200 系列與 C3000 的 NO_REBOOT 藏在 P2SB 橋接器後面，因此顯示為 unknown
+* 作業系統有對應的驅動程式時（`iTCO_wdt`、`ichwd`），可以用來確認它是否正常運作
+
 ### UEFI 變數
 
 `V` 列出變數，按 Enter 檢視內容。**刻意設計為唯讀**：寫錯變數可能導致電腦無法開機。NV、BS、RT、AU 分別代表非揮發、開機服務可存取、執行階段可存取、需經驗證才能寫入。
@@ -238,6 +258,9 @@ menuentry "DFDK" {
 | CMOS | `CMOS.BIN` | 256 位元組 |
 | UEFI 變數 | `BootOrder_8BE4DF61.VAR` 等 | 變數內容（不含屬性），每個變數一個檔案 |
 | SMBus 裝置 | `SMBUS_50.BIN` | 裝置的暫存器；記憶體模組則是完整 SPD |
+| Super I/O | `2E_LD0B.SIO` | 單一 logical device 的 256 個暫存器 |
+| Index/Data port | `0295.IDX` | 256 個暫存器 |
+| TCO 看門狗 | `TCO.TXT` | 畫面上的文字 |
 | MSR | `CPU0.MSR` | CPU 的常用 MSR；每筆 16 位元組：編號、有效旗標、值 |
 
 `X` 與相同位址的存檔比較，並標示不同之處。想知道某個韌體設定改了什麼，可以在 PCI 清單存檔、修改設定、重新開機後在同一畫面按 `X`：有變動的裝置會標示 `!`，按 Enter 開啟後會標出差異。UEFI 變數清單的用法相同，未存檔過的變數以 `+` 標示。狀態暫存器與計數器本來就會自行變動。
@@ -266,4 +289,5 @@ BIOS 版沒有檔案系統，只在記憶體中保留一份最大 64KB 的副本
 * <https://github.com/WadeChenX/lfdk2>：16 與 32 位元存取、游標偏移、Backspace、PCIe 標記、以方向鍵翻頁等功能參照此分支
 * <https://github.com/pciutils/pciids>
 * <https://github.com/pciutils/pciutils>：`dfdk/pciutils/` 中的 lspci 程式碼，Copyright (c) Martin Mares 等人，GNU GPL 第 2 版或更新版本
+* <https://github.com/coreboot/coreboot/tree/main/util/superiotool>，以及 Linux 驅動程式 nct6775、f71882fg、it87、lpc_ich、i2c-i801、iTCO_wdt：Super I/O 晶片的辨識方式與 TCO 暫存器的位置。未使用其任何程式碼。
 * <https://ruexe.blogspot.com/>：RU，MSR、表格、存檔、SMBus 與 UEFI 變數功能的參考範例。未使用其任何程式碼。

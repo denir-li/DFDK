@@ -33,7 +33,7 @@ The screens are shared; each platform only provides the functions in `dfdk/hal.h
 | Windows x64 | `make -C dfdk windows` | `gcc-mingw-w64-x86-64`; administrator, `dfdd.sys` signed by yourself | 32-bit build tested on ReactOS 0.4.16 in QEMU, 64-bit build not yet run |
 | UEFI x64 | `make -C dfdk uefi` | `gnu-efi`, `gcc-mingw-w64-x86-64` | prototype, tested with OVMF |
 | BIOS, no OS | `make -C dfdk multiboot` | `gcc` with `-m32`; GRUB or another Multiboot loader | tested with GRUB 2.12 in QEMU |
-| DOS | `make -C dfdk dos` | DJGPP; CWSDPMI.EXE or another DPMI host to run | prototype, compiles, not yet run |
+| DOS | `make -C dfdk dos` | DJGPP; CWSDPMI.EXE or another DPMI host to run | tested on FreeDOS 1.1 with CWSDPMI r7 in QEMU |
 
 FreeBSD reads `pci.ids` from the `pciids` package, or else `pci_vendors` from the base system.
 Haiku looks for `pci.ids` in the current directory (`-n` names another file); start the
@@ -168,7 +168,7 @@ Add `console=ttyS0,115200` after `dfdk.elf`:
 
 ## Keys
 
-* `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `R` MSRs, `T` ACPI and SMBIOS tables, `U` SMBus and memory modules, `V` UEFI variables, `H` help, `Q` quit
+* `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `R` MSRs, `T` ACPI and SMBIOS tables, `U` SMBus and memory modules, `V` UEFI variables, `K` chips (Super I/O, index and data ports, TCO watchdog), `H` help, `Q` quit
 * `L` on the PCI screens shows what the registers of a device mean, see below
 * `/` finds something, see below
 * `S` saves, `X` compares with what was saved, `N` goes to the next difference, see below
@@ -212,6 +212,26 @@ ACPI tables and SMBIOS structures with their addresses. Enter shows one on the m
 * Servers often connect the modules to the memory controller of the CPU or to the BMC. They cannot be seen here.
 * If the chipset blocks writes to 50h-57h, only the first 128 bytes of a DDR5 module can be read.
 
+### Chips: Super I/O, index and data ports
+
+`K` shows a list. Nothing is accessed before Enter.
+
+* **Super I/O at 2Eh or 4Eh**: finds chips of Nuvoton/Winbond, ITE, Fintek, SMSC/Microchip, NSC, and the one in ASPEED BMCs, and shows the 256 registers of one logical device. `[` and `]` go to the next one. Address, IRQ and whether it is active are shown next to them.
+* **Index and data port**: any other pair, such as 295h/296h of a hardware monitor. Enter the index port in hex, the data port is the one after it.
+* Values can be changed as in the other screens, one byte at a time. `S`, `X`, `N` and `/` work too.
+
+To find a chip, the known keys are written to the port. After each access the chip is closed again and the selected device put back. Register AAh of a Super I/O chip is not accessed, as this number closes many of them.
+
+**A driver of the operating system can use the same ports at the same time**, for example the one for the hardware monitor. Unload it first if the values are to be trusted.
+
+### TCO watchdog
+
+Also under `K`: the watchdog in Intel chipsets, explained as text and read every second. It shows whether the timer runs, how much is left, and whether the computer restarts at the end (NO_REBOOT). Nothing is written.
+
+* From the first ICH to the current PCHs, and Atom C2000/C3000
+* On the 100 and 200 series and C3000 NO_REBOOT is hidden behind the P2SB bridge and shown as unknown
+* If the operating system has a driver for it (`iTCO_wdt`, `ichwd`), this shows whether that works
+
 ### UEFI variables
 
 `V` lists the variables, Enter shows the contents. **They are read only, on purpose**: a wrong variable can keep a computer from starting. NV, BS, RT and AU stand for non-volatile, boot service access, runtime access and authenticated write.
@@ -245,6 +265,9 @@ Upper and lower case are the same. The search begins after the cursor. In memory
 | CMOS | `CMOS.BIN` | 256 bytes |
 | UEFI variables | `BootOrder_8BE4DF61.VAR` and so on | contents, one file for each variable, without the attributes |
 | SMBus device | `SMBUS_50.BIN` | its registers, for a memory module the whole SPD |
+| Super I/O | `2E_LD0B.SIO` | 256 registers of one logical device |
+| Index and data port | `0295.IDX` | 256 registers |
+| TCO watchdog | `TCO.TXT` | the text |
 | MSRs | `CPU0.MSR` | the well-known MSRs of the CPU; 16 bytes each: number, valid, value |
 
 `X` compares with the file for the same address and marks what is different. To see what a firmware setting does, save on the PCI list, change the setting, start again and press `X` there: changed devices get a `!`, and Enter opens one with the differences marked. The list of UEFI variables works the same way and has a `+` for variables that were not saved. Status registers and counters change by themselves.
@@ -272,4 +295,5 @@ PS. The original author: Merck Hung (<merckhung@gmail.com>). This software is li
 * <https://github.com/WadeChenX/lfdk2> : 16 and 32 bit access, cursor offset, Backspace, PCIe mark and paging with the arrows follow the example of this fork
 * <https://github.com/pciutils/pciids>
 * <https://github.com/pciutils/pciutils> : the code of lspci in `dfdk/pciutils/`, Copyright (c) Martin Mares and others, GNU GPL version 2 or later
+* <https://github.com/coreboot/coreboot/tree/main/util/superiotool>, and the Linux drivers nct6775, f71882fg, it87, lpc_ich, i2c-i801 and iTCO_wdt: how to recognize Super I/O chips and where the TCO registers are. No code of them is used.
 * <https://ruexe.blogspot.com/> : RU, the example for the MSR, table, save, SMBus and UEFI variable functions. No code of it is used.

@@ -19,6 +19,7 @@
 #ifndef DFDK_H
 #define DFDK_H
 
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -120,6 +121,18 @@ void pciids_lookup( const char *text, size_t len, PCIData *list, int count );
 int  pciids_name( char *to, int size, const char *key1, const char *key2, const char *key3 );
 
 
+/*
+ * format.c: %c %s %d %u %x %g with width, 0, # and the sizes h, l, ll
+ */
+#if defined( __clang__ )
+#define CHECKED( f, a )     __attribute__(( format( printf, f, a ) ))
+#else
+#define CHECKED( f, a )     __attribute__(( format( gnu_printf, f, a ) ))
+#endif
+uint32_t text_format( char *to, uint32_t len, uint32_t max, const char *f, va_list args );
+CHECKED( 3, 4 ) int print_to( char *to, uint32_t max, const char *f, ... );
+
+
 /* pcitext.c: as lspci -vvv shows a device. Lines end with \n. */
 #define TEXT_SIZE   0x10000
 const char *pci_text( int bus, int dev, int fun, const uint8_t *config, int len );
@@ -138,6 +151,10 @@ typedef struct {
 
 /* screen_text.c: the same on the screen. Nonzero if the HAL failed. */
 void text_enter( void );
+int  text_due( void );
+void text_set( const char *new_text );
+void text_show( int key, const char *hint );
+void text_other( int key, const char *hint, const char *file );
 int  text_screen( int bus, int dev, int fun, int len, int key );
 void text_file_name( const SnapRegion *r, char *name );
 void text_read( uint32_t off, uint8_t *to );
@@ -179,6 +196,7 @@ int msr_find( void );
 void table_enter( void );
 int table_screen( int key );
 int table_find( void );
+uint64_t table_address( const char *name );  /* of an ACPI table, or 0 */
 
 
 /* snapshot.c: saving and comparing */
@@ -194,7 +212,8 @@ enum {
     SNAP_BUFFER,
     SNAP_VAR_LIST,
     SNAP_TABLES,
-    SNAP_TEXT
+    SNAP_TEXT,
+    SNAP_INDEX
 };
 
 int  pci_region( int i, SnapRegion *r );    /* 0 after the last device  */
@@ -229,6 +248,18 @@ void var_mark( int i, int mark );
 int  var_find( void );
 void smbus_enter( void );
 void smbus_screen( int key );
+
+
+/* screen_chip.c: Super I/O and other chips behind an index and a data port */
+void chip_enter( void );
+void chip_leave( void );
+void chip_screen( int in );
+int  index_read_page( uint16_t at, int device, uint8_t *buf );
+void index_file_name( const SnapRegion *r, char *name );
+
+
+/* tco.c */
+void tco_screen( int key );
 
 
 /* find.c. The *_find functions return nonzero if they moved to a match. */

@@ -616,11 +616,14 @@ int hal_io_write( uint16_t port, uint32_t value, int size ) {
 }
 
 
-int hal_io_read8( uint16_t port, uint8_t *value ) {
+int hal_io_read( uint16_t port, uint32_t *value, int size ) {
 
     unsigned int done;
+    uint8_t buf[ 4 ] = { 0xff, 0xff, 0xff, 0xff };
+    int failed = transfer( DFDDW_IO, 0, port, buf, size, size, &done );
 
-    return transfer( DFDDW_IO, 0, port, value, 1, 1, &done );
+    *value = hal_get( buf, size );
+    return failed;
 }
 
 

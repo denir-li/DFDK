@@ -30,6 +30,7 @@ enum {
     TABLE_FUNC,
     VAR_FUNC,
     SMBUS_FUNC,
+    CHIP_FUNC,
     HELP_FUNC
 };
 
@@ -43,7 +44,7 @@ static void base_screen( void ) {
     tui_clear( 1, 0, 22, 80, WHITE_BLUE );
 
     tui_clear( 23, 0, 1, 80, BLACK_WHITE );
-    tui_text( 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)em (I)O CM(O)S MS(R) (T)able SMB(U)s (V)ar (H)elp" );
+    tui_text( 23, 0, BLACK_WHITE, "(Q)uit (P)CI (M)em (I)O CM(O)S MS(R) (T)bl SMB(U)s (V)ar Chi(K) (H)elp" );
 
     tui_clear( 24, 0, 1, 80, 0x07 );
 }
@@ -74,7 +75,7 @@ static void help_screen( void ) {
         "T   ACPI and SMBIOS tables",
         "U   SMBus and memory modules",
         "V   UEFI variables, read only",
-        "",
+        "K   Chips: Super I/O, any index and data port, Intel watchdog (TCO)",
         "W   Width of an access: 8, 16, 32 bits. Also F7",
         "/   Find a name in a list, or hex bytes or 'text elsewhere",
         "S   Save this to a file. In the lists of devices and variables: all of them",
@@ -103,6 +104,15 @@ static const char *message;
 void dfdk_message( const char *text ) {
 
     message = text;
+}
+
+
+/* What was typed but not confirmed does not stay */
+static void leave( void ) {
+
+    mem_leave();
+    msr_leave();
+    chip_leave();
 }
 
 
@@ -151,46 +161,41 @@ int dfdk_run( const char *pciids, int maxbus ) {
 
             case 'p':
             case 'P':
-                mem_leave();
-                msr_leave();
+                leave();
                 func = PCI_FUNC;
                 pci_show_device = 0;
                 break;
 
             case 'm':
             case 'M':
-                mem_leave();
-                msr_leave();
+                leave();
                 func = MEM_SPACE_FUNC;
                 mem_enter();
                 break;
 
             case 'i':
             case 'I':
-                mem_leave();
-                msr_leave();
+                leave();
                 func = IO_SPACE_FUNC;
                 io_enter();
                 break;
 
             case 'o':
             case 'O':
-                mem_leave();
-                msr_leave();
+                leave();
                 func = CMOS_SPACE_FUNC;
                 break;
 
             case 'r':
             case 'R':
-                mem_leave();
+                leave();
                 func = MSR_FUNC;
                 msr_enter();
                 break;
 
             case 't':
             case 'T':
-                mem_leave();
-                msr_leave();
+                leave();
                 func = TABLE_FUNC;
                 table_enter();
 
@@ -200,24 +205,28 @@ int dfdk_run( const char *pciids, int maxbus ) {
 
             case 'u':
             case 'U':
-                mem_leave();
-                msr_leave();
+                leave();
                 func = SMBUS_FUNC;
                 smbus_enter();
                 break;
 
             case 'v':
             case 'V':
-                mem_leave();
-                msr_leave();
+                leave();
                 func = VAR_FUNC;
                 var_enter();
                 break;
 
+            case 'k':
+            case 'K':
+                leave();
+                func = CHIP_FUNC;
+                chip_enter();
+                break;
+
             case 'h':
             case 'H':
-                mem_leave();
-                msr_leave();
+                leave();
                 func = HELP_FUNC;
                 break;
 
@@ -249,6 +258,7 @@ draw:
             case MSR_FUNC:          failed = msr_screen( key );     break;
             case VAR_FUNC:          failed = 0;     var_screen( key );      break;
             case SMBUS_FUNC:        failed = 0;     smbus_screen( key );    break;
+            case CHIP_FUNC:         failed = 0;     chip_screen( key );     break;
             case HELP_FUNC:         failed = 0;     help_screen();          break;
             case TABLE_FUNC:
                 failed = 0;

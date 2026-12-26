@@ -67,7 +67,7 @@ int hal_mem_write( uint64_t addr, uint32_t value, int size );
 int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size );
 int hal_io_write( uint16_t port, uint32_t value, int size );
 int hal_io_read_page( uint16_t port, uint8_t *buf, int size );
-int hal_io_read8( uint16_t port, uint8_t *value );
+int hal_io_read( uint16_t port, uint32_t *value, int size );
 int hal_cmos_write8( uint8_t idx, uint8_t value );
 int hal_cmos_read_page( uint8_t *buf );
 
@@ -127,6 +127,16 @@ static inline void hal_put( uint8_t *buf, uint32_t value, int size ) {
         *buf++ = value;
         value >>= 8;
     }
+}
+
+
+static inline int hal_io_read8( uint16_t port, uint8_t *value ) {
+
+    uint32_t wide = 0xff;
+    int failed = hal_io_read( port, &wide, 1 );
+
+    *value = wide;
+    return failed;
 }
 
 

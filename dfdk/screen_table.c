@@ -360,6 +360,23 @@ void table_enter( void ) {
 }
 
 
+/* Address of an ACPI table, 0 if there is none */
+uint64_t table_address( const char *name ) {
+
+    int i;
+
+    table_enter();
+    for( i = 0 ; i < count ; i++ ) {
+
+        if( same_bytes( list[ i ].name, name, 5 ) ) {
+
+            return list[ i ].addr;
+        }
+    }
+    return 0;
+}
+
+
 int table_find( void ) {
 
     int i, at;

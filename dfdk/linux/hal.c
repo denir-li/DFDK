@@ -244,20 +244,20 @@ int hal_io_write( uint16_t port, uint32_t value, int size ) {
 }
 
 
-int hal_io_read8( uint16_t port, uint8_t *value ) {
+int hal_io_read( uint16_t port, uint32_t *value, int size ) {
 
-    struct dfdd_io_t d = { .addr = port, .buf = 0xff };
+    struct dfdd_io_t d = { .addr = port, .buf = 0xffffffffu >> (32 - size * 8) };
     int failed = 0;
 
     if( ports ) {
 
-        *value = x86_inb( port );
+        *value = x86_in( port, size );
         return 0;
     }
 
     if( dfdd >= 0 ) {
 
-        failed = command( DFDD_IO_READ_BYTE, &d );
+        failed = command( sized( DFDD_IO_READ_BYTE, size ), &d );
     }
     else {
 

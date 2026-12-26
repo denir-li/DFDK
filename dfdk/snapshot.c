@@ -97,6 +97,10 @@ static void file_name( const SnapRegion *r, char *name ) {
             text_file_name( r, name );
             break;
 
+        case SNAP_INDEX:
+            index_file_name( r, name );
+            break;
+
         default:
             name[ 0 ] = 0;
     }
@@ -117,6 +121,8 @@ static int read_page( const SnapRegion *r, uint32_t off, uint8_t *buf ) {
         case SNAP_TEXT:
             text_read( off, buf );
             return 0;
+        case SNAP_INDEX:
+            return index_read_page( r->start, r->dev, buf );
         default:        return hal_cmos_read_page( buf );
     }
 }
@@ -758,7 +764,7 @@ void snap_key( int key ) {
         case 'X':
             if( view.space == SNAP_TEXT ) {
 
-                dfdk_message( "Compare the registers instead: L, then X" );
+                dfdk_message( (view.bus < 0) ? "Text cannot be compared here" : "Compare the registers instead: L, then X" );
                 return;
             }
             if( is_list( view.space ) ) {

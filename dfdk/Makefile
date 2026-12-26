@@ -50,7 +50,7 @@ EMBED_SRC_1	=   embed.c
 EMBED_DEF_1	=   -DDFDK_EMBED
 EMBED_TERM_1	=   posix/terms.c
 
-CORE		=   dfdk.c tui.c hexview.c pciids.c screen_pci.c pcitext.c screen_text.c screen_mem.c screen_msr.c screen_table.c screen_var.c screen_smbus.c buffer.c find.c snapshot.c $(EMBED_SRC_$(EMBED))
+CORE		=   dfdk.c tui.c format.c hexview.c pciids.c screen_pci.c pcitext.c screen_text.c screen_mem.c screen_msr.c screen_table.c screen_var.c screen_smbus.c screen_chip.c tco.c buffer.c find.c snapshot.c $(EMBED_SRC_$(EMBED))
 DEFS		=   $(EMBED_DEF_$(EMBED))
 POSIX_SRC	=   posix/curses.c $(EMBED_TERM_$(EMBED))
 STATIC		=   EMBED=1 CFLAGS="-O2 -Wall -Wextra" LDFLAGS="-static -s"

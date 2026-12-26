@@ -16,7 +16,8 @@
  *
  */
 /*
- * A PCI device decoded as text, read again every second
+ * Text that explains registers, made again every second. PCI devices and the
+ * TCO watchdog use it.
  */
 #include "hal.h"
 #include "dfdk.h"
@@ -43,6 +44,7 @@ static int count, top, bar;
 static const char *text = "";
 static uint32_t text_len;
 static int stale;               /* read it now */
+static const char *other_name;  /* file, if it is not a PCI device */
 
 
 void text_enter( void ) {
@@ -53,6 +55,12 @@ void text_enter( void ) {
 
 
 void text_file_name( const SnapRegion *r, char *name ) {
+
+    if( r->bus < 0 ) {
+
+        text_add( name, other_name );
+        return;
+    }
 
     name = text_hex( name, r->bus, 2 );
     name = text_add( name, "_" );
@@ -165,29 +173,40 @@ static int is_capability( const Line *l ) {
 }
 
 
-int text_screen( int bus, int dev, int fun, int len, int key ) {
+/*
+ * Nonzero if the text has to be made now, then text_set() has to follow. It
+ * has to stay where it is.
+ */
+int text_due( void ) {
 
-    static uint8_t config[ 4096 ];
     static int last_sec;
-    int i, n, attr, hour, min, sec;
-    const Line *l;
+    int hour, min, sec;
 
     sys_time( &hour, &min, &sec );
-    if( stale || (sec != last_sec) ) {
+    if( !stale && (sec == last_sec) ) {
 
-        for( i = 0 ; i < len ; i += HAL_PAGE_SIZE ) {
-
-            if( hal_pci_read_page( bus, dev, fun, i / HAL_PAGE_SIZE, config + i ) ) {
-
-                return 1;
-            }
-        }
-        text = pci_text( bus, dev, fun, config, len );
-        text_len = text_length( text );
-        split_lines();
-        last_sec = sec;
-        stale = 0;
+        return 0;
     }
+
+    last_sec = sec;
+    stale = 0;
+    return 1;
+}
+
+
+void text_set( const char *new_text ) {
+
+    text = new_text;
+    text_len = text_length( text );
+    split_lines();
+}
+
+
+/* hint: keys, for the status line */
+void text_show( int key, const char *hint ) {
+
+    const Line *l;
+    int i, n, attr;
 
     list_move( key, count, ROWS, &top, &bar );
 
@@ -202,9 +221,39 @@ int text_screen( int bus, int dev, int fun, int len, int key ) {
     n = tui_dec( 22, n, WHITE_BLUE, top + bar + 1 );
     n = tui_text( 22, n, WHITE_BLUE, " of " );
     n = tui_dec( 22, n, WHITE_BLUE, count );
-    tui_text( 22, n, WHITE_BLUE, (len > HAL_PAGE_SIZE) ? "    [ ] Device    / Find    S Save    L or Esc: registers"
-                                                      : "    [ ] Device    L or Esc: registers    Only 256 bytes readable" );
+    tui_text( 22, n + 4, WHITE_BLUE, hint );
+}
 
+
+/* A PCI device */
+int text_screen( int bus, int dev, int fun, int len, int key ) {
+
+    static uint8_t config[ 4096 ];
+    int i;
+
+    if( text_due() ) {
+
+        for( i = 0 ; i < len ; i += HAL_PAGE_SIZE ) {
+
+            if( hal_pci_read_page( bus, dev, fun, i / HAL_PAGE_SIZE, config + i ) ) {
+
+                return 1;
+            }
+        }
+        text_set( pci_text( bus, dev, fun, config, len ) );
+    }
+
+    text_show( key, (len > HAL_PAGE_SIZE) ? "[ ] Device    / Find    S Save    L or Esc: registers"
+                                          : "[ ] Device    L or Esc: registers    Only 256 bytes readable" );
     snap_view( SNAP_TEXT, bus, dev, fun, 0, text_len );
     return 0;
+}
+
+
+/* Any other text. The name is for saving it. */
+void text_other( int key, const char *hint, const char *file ) {
+
+    other_name = file;
+    text_show( key, hint );
+    snap_view( SNAP_TEXT, -1, 0, 0, 0, text_len );
 }

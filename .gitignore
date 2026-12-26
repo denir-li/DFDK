@@ -22,3 +22,6 @@ CMOS.BIN
 *.VAR
 SMBUS_*.BIN
 [0-9A-F][0-9A-F]_[0-9A-F][0-9A-F]_[0-7].TXT
+*.SIO
+*.IDX
+TCO.TXT
