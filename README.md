@@ -1,5 +1,7 @@
 # Denir Firmware Debug Kit (DFDK)
 
+English | [正體中文](README.zh-TW.md)
+
 A text mode tool to look at and change the hardware of x86 computers, for firmware debugging.
 It runs on Linux, FreeBSD, Haiku, Windows, UEFI, DOS and without an operating system.
 
