@@ -167,6 +167,7 @@ Add `console=ttyS0,115200` after `dfdk.elf`:
 ## Keys
 
 * `P` PCI list, `M` memory, `I` I/O ports, `O` CMOS, `R` MSRs, `T` ACPI and SMBIOS tables, `U` SMBus and memory modules, `V` UEFI variables, `H` help, `Q` quit
+* `L` on the PCI screens shows what the registers of a device mean, see below
 * `/` finds something, see below
 * `S` saves, `X` compares with what was saved, `N` goes to the next difference, see below
 * `W` or `F7` changes the width of one access: 8, 16, 32 bits. Reads and writes use exactly that width, which many MMIO registers require. CMOS is always 8 bits, the PCI configuration space is always read with 32 bits.
@@ -175,6 +176,16 @@ Add `console=ttyS0,115200` after `dfdk.elf`:
 * `[` and `]` select the 256-byte page of the PCIe extended configuration space (PCI device screen). Up and Down go on into the neighbouring page.
 
 The number above the row labels is the offset or address of the cursor (its lower 16 bits). `*` in the PCI list marks PCI Express devices.
+
+### PCI registers decoded
+
+`L` in the PCI list or on the screen of a device shows its registers in the format of `lspci -vvv`: control and status, address ranges, bridge windows and all capabilities, such as MSI, link speed and width, slot, AER, ACS, SR-IOV, L1 substates or DPC. It is read again every second. `[` and `]` go to the previous and next device, `/` finds text, `S` saves it to a text file. `L` or Esc goes back to the registers.
+
+* The capabilities are decoded by the code of lspci itself, from the PCI Utilities. See `dfdk/pciutils/README`.
+* Nothing is written to the device. So the sizes of the address ranges and the vital product data (VPD) are missing.
+* What only an operating system knows is missing too: driver, IOMMU group, NUMA node, and the interrupts that MSI uses.
+* The extended capabilities, such as AER, need the 4KB configuration space. Where the system does not give access to it, they are left out.
+* To compare, use `X` with the registers.
 
 ### MSRs
 
@@ -226,6 +237,7 @@ Upper and lower case are the same. The search begins after the cursor. In memory
 |---|---|---|
 | PCI list | `01_00_0.PCI` and so on | configuration space, one file for each device |
 | PCI device | `01_00_0.PCI` | the same for one device |
+| PCI device, decoded | `01_00_0.TXT` | text as from `lspci -vvv` |
 | Memory | `FD000000.MEM` | as many bytes as you enter |
 | I/O | `0300.IO` | 256 ports |
 | CMOS | `CMOS.BIN` | 256 bytes |
@@ -257,4 +269,5 @@ PS. The original author: Merck Hung (<merckhung@gmail.com>). This software is li
 * <http://rickey-nctu.blogspot.tw/2013/07/linux-firmware-debug-kit-on-ubuntu.html>
 * <https://github.com/WadeChenX/lfdk2> : 16 and 32 bit access, cursor offset, Backspace, PCIe mark and paging with the arrows follow the example of this fork
 * <https://github.com/pciutils/pciids>
+* <https://github.com/pciutils/pciutils> : the code of lspci in `dfdk/pciutils/`, Copyright (c) Martin Mares and others, GNU GPL version 2 or later
 * <https://ruexe.blogspot.com/> : RU, the example for the MSR, table, save, SMBus and UEFI variable functions. No code of it is used.

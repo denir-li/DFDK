@@ -30,6 +30,7 @@ static int last_index;          /* number of devices */
 static int curr_index;
 static int lightbar;
 static int cfg_page;
+static int decoded;             /* as text */
 
 
 /* Whether the capability list has PCI Express */
@@ -266,6 +267,26 @@ static int device_screen( int key ) {
         return 0;
     }
 
+    if( (key == 'l') || (key == 'L') || (decoded && (key == HKEY_ESC)) ) {
+
+        decoded = !decoded;
+        hex_edit.input = 0;
+        key = HKEY_NONE;
+        text_enter();
+    }
+
+    if( decoded ) {
+
+        if( (key == ']') || (key == '[') ) {
+
+            curr_index = (curr_index + ((key == ']') ? 1 : last_index - 1)) % last_index;
+            cfg_page = 0;
+            text_enter();
+        }
+        p = &pci_list[ curr_index ];
+        return text_screen( p->bus, p->dev, p->fun, config_len(), key );
+    }
+
     if( key == HKEY_PGDN ) {
 
         curr_index = (curr_index + 1) % last_index;
@@ -342,6 +363,7 @@ static int device_screen( int key ) {
     // PCI information
     //
     tui_text( 4, 56, CYAN_BLUE, "Refresh    : ON" );
+    tui_text( 5, 56, CYAN_BLUE, "Decoded    : (L)" );
     col = tui_text( 6, 56, CYAN_BLUE, "Data Width : " );
     col = tui_text( 6, col, CYAN_BLUE, (hex_edit.width == 1) ? "8" : (hex_edit.width == 2) ? "16" : "32" );
     tui_text( 6, col, CYAN_BLUE, " bits" );
@@ -504,7 +526,8 @@ int pci_screen( int key ) {
 
     if( !pci_show_device ) {
 
-        if( (key != HKEY_ENTER) || !last_index ) {
+        decoded = (key == 'l') || (key == 'L');
+        if( ((key != HKEY_ENTER) && !decoded) || !last_index ) {
 
             list_screen( key );
             return 0;
@@ -514,6 +537,7 @@ int pci_screen( int key ) {
         cfg_page = 0;
         pci_show_device = 1;
         key = HKEY_NONE;
+        text_enter();
 
         if( pci_region( curr_index, &r ) ) {
 

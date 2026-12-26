@@ -59,6 +59,10 @@ static void copy_name( char *to, const char *p, const char *end ) {
 }
 
 
+static const char *ids_text;       /* kept for pciids_name() */
+static size_t ids_len;
+
+
 /*
  * Fill in the names of all devices in one pass over the PCI ID database:
  *
@@ -70,6 +74,9 @@ void pciids_lookup( const char *text, size_t len, PCIData *list, int count ) {
 
     const char *p = text, *end = text + len, *eol;
     int i, id, ven = -1;
+
+    ids_text = text;
+    ids_len = len;
 
     for( ; p < end ; p = eol + 1 ) {
 
@@ -118,4 +125,65 @@ void pciids_lookup( const char *text, size_t len, PCIData *list, int count ) {
             }
         }
     }
+}
+
+
+/* Whether the line begins with the key, and a space after it */
+static int has_key( const char *p, const char *eol, const char *key ) {
+
+    for( ; *key && (p < eol) && (*p == *key) ; p++, key++ );
+
+    return !*key && (p < eol) && (*p == ' ');
+}
+
+
+/*
+ * One name, by what its line and the ones above it begin with, in lower case:
+ * "8086", "1533", "8086 0001", or "C 02", "00", "00" for a class. Keys that are
+ * not needed are NULL. Returns 0 if there is none.
+ */
+int pciids_name( char *to, int size, const char *key1, const char *key2, const char *key3 ) {
+
+    const char *keys[ 4 ] = { key1, key2, key3, NULL };
+    const char *p = ids_text, *end = p + ids_len, *eol;
+    int depth, found = 0, i;
+
+    for( ; p && (p < end) ; p = eol + 1 ) {
+
+        for( eol = p ; (eol < end) && (*eol != '\n') ; eol++ );
+
+        if( (p == eol) || (*p == '#') || (*p == '\r') ) {
+
+            continue;
+        }
+
+        for( depth = 0 ; (p < eol) && (*p == '\t') ; depth++, p++ );
+
+        if( depth < found ) {
+
+            // The part below the last key is over
+            return 0;
+        }
+        if( (depth > found) || !has_key( p, eol, keys[ depth ] ) ) {
+
+            continue;
+        }
+
+        found++;
+        if( keys[ found ] ) {
+
+            continue;
+        }
+
+        p += text_length( keys[ depth ] );
+        for( ; (p < eol) && (*p == ' ') ; p++ );
+        for( i = 0 ; (p < eol) && (*p != '\r') && (i < (size - 1)) ; i++ ) {
+
+            to[ i ] = *p++;
+        }
+        to[ i ] = 0;
+        return 1;
+    }
+
+    return 0;
 }

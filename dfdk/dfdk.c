@@ -66,7 +66,7 @@ static void help_screen( void ) {
 
     static const char *const lines[] = {
 
-        "P   PCI devices. Enter shows one, [ and ] its other pages",
+        "P   PCI devices. Enter shows one, [ and ] its other pages, L what they mean",
         "M   Memory",
         "I   I/O ports",
         "O   CMOS",

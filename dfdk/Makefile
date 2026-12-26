@@ -50,11 +50,12 @@ EMBED_SRC_1	=   embed.c
 EMBED_DEF_1	=   -DDFDK_EMBED
 EMBED_TERM_1	=   posix/terms.c
 
-CORE		=   dfdk.c tui.c hexview.c pciids.c screen_pci.c screen_mem.c screen_msr.c screen_table.c screen_var.c screen_smbus.c buffer.c find.c snapshot.c $(EMBED_SRC_$(EMBED))
+CORE		=   dfdk.c tui.c hexview.c pciids.c screen_pci.c pcitext.c screen_text.c screen_mem.c screen_msr.c screen_table.c screen_var.c screen_smbus.c buffer.c find.c snapshot.c $(EMBED_SRC_$(EMBED))
 DEFS		=   $(EMBED_DEF_$(EMBED))
 POSIX_SRC	=   posix/curses.c $(EMBED_TERM_$(EMBED))
 STATIC		=   EMBED=1 CFLAGS="-O2 -Wall -Wextra" LDFLAGS="-static -s"
-HDRS		=   dfdk.h hal.h ../dfdd/dfdd.h x86/x86.h posix/posix.h haiku/poke.h linux/direct.h
+HDRS		=   dfdk.h hal.h ../dfdd/dfdd.h x86/x86.h posix/posix.h haiku/poke.h linux/direct.h \
+			pciutils/header.h pciutils/bitops.h pciutils/ls-caps.c pciutils/ls-ecaps.c pciutils/ls-caps-vendor.c
 
 LINUX_SRC	=   $(POSIX_SRC) linux/hal.c linux/direct.c
 FREEBSD_SRC	=   posix/curses.c freebsd/hal.c x86/io.c x86/cmos.c

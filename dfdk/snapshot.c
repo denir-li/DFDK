@@ -93,6 +93,10 @@ static void file_name( const SnapRegion *r, char *name ) {
             buf_file_name( name );
             break;
 
+        case SNAP_TEXT:
+            text_file_name( r, name );
+            break;
+
         default:
             name[ 0 ] = 0;
     }
@@ -109,6 +113,9 @@ static int read_page( const SnapRegion *r, uint32_t off, uint8_t *buf ) {
         case SNAP_IO:   return hal_io_read_page( r->start + off, buf, hex_edit.width );
         case SNAP_BUFFER:
             buf_read( off, buf );
+            return 0;
+        case SNAP_TEXT:
+            text_read( off, buf );
             return 0;
         default:        return hal_cmos_read_page( buf );
     }
@@ -163,7 +170,8 @@ static int save( const SnapRegion *r ) {
 
         if( sys_write_file( name, off, chunk, len ) ) {
 
-            if( off || (r->len > RAM_SIZE) ) {
+            // The copy in memory is for comparing, which a text is not made for
+            if( off || (r->len > RAM_SIZE) || (r->space == SNAP_TEXT) ) {
 
                 return NOT_SAVED;
             }
@@ -652,7 +660,7 @@ static void do_save( void ) {
             break;
 
         case NOT_SAVED:
-            dfdk_message( "Not or not completely saved" );
+            dfdk_message( (pending.space == SNAP_TEXT) ? "Cannot write the file" : "Not or not completely saved" );
             break;
 
         default:
@@ -748,6 +756,11 @@ void snap_key( int key ) {
 
         case 'x':
         case 'X':
+            if( view.space == SNAP_TEXT ) {
+
+                dfdk_message( "Compare the registers instead: L, then X" );
+                return;
+            }
             if( is_list( view.space ) ) {
 
                 compare_all( view.space );

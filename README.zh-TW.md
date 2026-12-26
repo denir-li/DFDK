@@ -160,6 +160,7 @@ menuentry "DFDK" {
 ## 按鍵
 
 * `P` PCI 清單、`M` 記憶體、`I` I/O port、`O` CMOS、`R` MSR、`T` ACPI 與 SMBIOS 表格、`U` SMBus 與記憶體模組、`V` UEFI 變數、`H` 說明、`Q` 離開
+* `L` 在 PCI 畫面解析裝置的暫存器內容，見下文
 * `/` 搜尋，見下文
 * `S` 存檔、`X` 與存檔比較、`N` 跳到下一個差異，見下文
 * `W` 或 `F7` 切換單次存取寬度：8、16、32 位元。讀寫都使用指定的寬度，許多 MMIO 暫存器有此要求。CMOS 固定為 8 位元，PCI 組態空間固定以 32 位元讀取。
@@ -168,6 +169,16 @@ menuentry "DFDK" {
 * `[` 與 `]` 選擇 PCIe 延伸組態空間的 256 位元組分頁（PCI 裝置畫面）。上下鍵會接續到相鄰分頁。
 
 列標籤上方的數字是游標所在的偏移或位址（低 16 位元）。PCI 清單中的 `*` 表示 PCI Express 裝置。
+
+### PCI 暫存器解析
+
+在 PCI 清單或裝置畫面按 `L`，會以 `lspci -vvv` 的格式顯示暫存器內容：控制與狀態、位址範圍、橋接器視窗，以及所有 capability，例如 MSI、連線速度與寬度、插槽、AER、ACS、SR-IOV、L1 substates、DPC。內容每秒重新讀取。`[` 與 `]` 切換上一個／下一個裝置，`/` 搜尋文字，`S` 存成文字檔，`L` 或 Esc 返回暫存器畫面。
+
+* Capability 直接由 PCI Utilities 的 lspci 程式碼解析，請見 `dfdk/pciutils/README`。
+* 不會寫入裝置，因此不顯示位址範圍的大小與 VPD（vital product data）。
+* 也不顯示只有作業系統知道的資訊：驅動程式、IOMMU group、NUMA node，以及 MSI 使用的中斷。
+* AER 等延伸 capability 需要 4KB 組態空間。系統不提供存取時會略過。
+* 要比較差異，請在暫存器畫面使用 `X`。
 
 ### MSR
 
@@ -219,6 +230,7 @@ menuentry "DFDK" {
 |---|---|---|
 | PCI 清單 | `01_00_0.PCI` 等 | 組態空間，每個裝置一個檔案 |
 | PCI 裝置 | `01_00_0.PCI` | 同上，僅該裝置 |
+| PCI 裝置（解析後） | `01_00_0.TXT` | 與 `lspci -vvv` 相同格式的文字 |
 | 記憶體 | `FD000000.MEM` | 您指定的位元組數 |
 | I/O | `0300.IO` | 256 個 port |
 | CMOS | `CMOS.BIN` | 256 位元組 |
@@ -251,4 +263,5 @@ BIOS 版沒有檔案系統，只在記憶體中保留一份最大 64KB 的副本
 * <http://rickey-nctu.blogspot.tw/2013/07/linux-firmware-debug-kit-on-ubuntu.html>
 * <https://github.com/WadeChenX/lfdk2>：16 與 32 位元存取、游標偏移、Backspace、PCIe 標記、以方向鍵翻頁等功能參照此分支
 * <https://github.com/pciutils/pciids>
+* <https://github.com/pciutils/pciutils>：`dfdk/pciutils/` 中的 lspci 程式碼，Copyright (c) Martin Mares 等人，GNU GPL 第 2 版或更新版本
 * <https://ruexe.blogspot.com/>：RU，MSR、表格、存檔、SMBus 與 UEFI 變數功能的參考範例。未使用其任何程式碼。

@@ -117,6 +117,31 @@ extern const char embed_pciids[], embed_pciids_end[];
 
 /* pciids.c */
 void pciids_lookup( const char *text, size_t len, PCIData *list, int count );
+int  pciids_name( char *to, int size, const char *key1, const char *key2, const char *key3 );
+
+
+/* pcitext.c: as lspci -vvv shows a device. Lines end with \n. */
+#define TEXT_SIZE   0x10000
+const char *pci_text( int bus, int dev, int fun, const uint8_t *config, int len );
+
+
+/* A part of one of the spaces, see snapshot.c */
+typedef struct {
+
+    int         space;
+    int         bus, dev, fun;
+    uint64_t    start;
+    uint32_t    len;
+
+} SnapRegion;
+
+
+/* screen_text.c: the same on the screen. Nonzero if the HAL failed. */
+void text_enter( void );
+int  text_screen( int bus, int dev, int fun, int len, int key );
+void text_file_name( const SnapRegion *r, char *name );
+void text_read( uint32_t off, uint8_t *to );
+int  text_find( void );
 
 
 /* screen_pci.c, screen_mem.c: draw one frame, nonzero if the HAL failed */
@@ -168,17 +193,9 @@ enum {
     SNAP_MSR,
     SNAP_BUFFER,
     SNAP_VAR_LIST,
-    SNAP_TABLES
+    SNAP_TABLES,
+    SNAP_TEXT
 };
-
-typedef struct {
-
-    int         space;
-    int         bus, dev, fun;
-    uint64_t    start;
-    uint32_t    len;
-
-} SnapRegion;
 
 int  pci_region( int i, SnapRegion *r );    /* 0 after the last device  */
 void snap_view( int space, int bus, int dev, int fun, uint64_t start, uint32_t len );

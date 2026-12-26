@@ -113,6 +113,7 @@ static void find( void ) {
         case SNAP_TABLES:       found = table_find();   break;
         case SNAP_MSR:          found = msr_find();     break;
         case SNAP_VAR_LIST:     found = var_find();     break;
+        case SNAP_TEXT:         found = text_find();    break;
 
         default:
             n = as_text ? 0 : parse_hex( words, bytes );
@@ -188,7 +189,8 @@ void find_draw( void ) {
     }
 
     tui_clear( 21, 0, 1, TUI_COLS, WHITE_BLUE );
-    if( (space == SNAP_PCI_LIST) || (space == SNAP_TABLES) || (space == SNAP_MSR) || (space == SNAP_VAR_LIST) ) {
+    if( (space == SNAP_PCI_LIST) || (space == SNAP_TABLES) || (space == SNAP_MSR) || (space == SNAP_VAR_LIST)
+        || (space == SNAP_TEXT) ) {
 
         col = tui_text( 21, 0, YELLOW_RED, "Find: " );
     }

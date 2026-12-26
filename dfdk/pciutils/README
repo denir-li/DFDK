@@ -1,0 +1,10 @@
+Part of the PCI Utilities by Martin Mares and others, https://github.com/pciutils/pciutils
+commit ddc0ef4 of November 10, 2026. License: GNU GPL, version 2 or later (used here under
+version 2, see COPYING).
+
+ls-caps.c, ls-ecaps.c, ls-caps-vendor.c, changes by Denir Li, December 2026:
+- The #include lines were removed. ../pcitext.c includes the files and provides what they use.
+- ls-ecaps.c, cxl_range(): reserved values were looked up behind the end of the tables.
+header.h (from lib), bitops.h: unchanged.
+
+To update: copy the files again and repeat these changes.
