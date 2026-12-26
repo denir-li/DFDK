@@ -179,10 +179,22 @@ int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
         return direct_mem_write( addr, value, size );
     }
 
-    // An address that cannot be mapped reads as FF and ignores writes
+    // An address that cannot be mapped reads as FF
     if( command( sized( DFDD_MEM_WRITE_BYTE, size ), &d ) ) {
 
-        return (errno != EINVAL) && (errno != ENOMEM);
+        switch( errno ) {
+
+            case EACCES:
+                posix_notice( "Not written: the kernel keeps this page read only" );
+                return 0;
+
+            case EFAULT:
+            case EINVAL:
+            case ENOMEM:
+                posix_notice( "Not written: this address cannot be mapped" );
+                return 0;
+        }
+        return 1;
     }
 
     return 0;

@@ -23,6 +23,7 @@
 #include <linux/string.h>
 #include <asm/io.h>
 #include <asm/processor.h>
+#include <asm/pgtable.h>
 
 #include "dfdd.h"
 
@@ -43,7 +44,26 @@ struct dfdd_map {
 };
 
 
-static int dfdd_map( struct dfdd_map *m, unsigned long long addr, unsigned int len ) {
+/*
+ * RAM is not always mapped in the direct mapping, and the pages of the kernel's
+ * code are read only there. Touching them anyway is an oops, which restarts
+ * systems with panic_on_oops, such as RHEL and CentOS.
+ */
+static int dfdd_check_ram( void *ram, int write ) {
+
+    unsigned int level;
+    pte_t *pte = lookup_address( (unsigned long)ram, &level );
+
+    if( !pte || !(pte_val( *pte ) & _PAGE_PRESENT) ) {
+
+        return -EFAULT;
+    }
+
+    return (write && !(pte_val( *pte ) & _PAGE_RW)) ? -EACCES : 0;
+}
+
+
+static int dfdd_map( struct dfdd_map *m, unsigned long long addr, unsigned int len, int write ) {
 
     memset( m, 0, sizeof( *m ) );
 
@@ -61,7 +81,7 @@ static int dfdd_map( struct dfdd_map *m, unsigned long long addr, unsigned int l
         }
 #endif
         m->ram = phys_to_virt( addr );
-        return 0;
+        return dfdd_check_ram( m->ram, write );
     }
 
     m->io = ioremap( addr, len );
@@ -116,7 +136,7 @@ unsigned int dfdd_mem_read( unsigned long long addr, int size ) {
     struct dfdd_map m;
     unsigned int value = 0xffffffff >> (32 - size * 8);
 
-    if( dfdd_cross_page( addr, size ) || dfdd_map( &m, addr, size ) ) {
+    if( dfdd_cross_page( addr, size ) || dfdd_map( &m, addr, size, 0 ) ) {
 
         return value;
     }
@@ -137,7 +157,7 @@ int dfdd_mem_write( unsigned int value, unsigned long long addr, int size ) {
         return -EINVAL;
     }
 
-    ret = dfdd_map( &m, addr, size );
+    ret = dfdd_map( &m, addr, size, 1 );
     if( ret ) {
 
         return ret;
@@ -182,7 +202,7 @@ void dfdd_mem_read_256byte( struct dfdd_mem_t *pmem, int size ) {
             len = DFDD_MASSBUF_SIZE - done;
         }
 
-        if( dfdd_map( &m, addr, len ) ) {
+        if( dfdd_map( &m, addr, len, 0 ) ) {
 
             continue;
         }

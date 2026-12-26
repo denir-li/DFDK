@@ -55,6 +55,7 @@ UEFI 版在啟動它的磁碟區根目錄尋找 `pci.ids`，DOS 版則在 `dfdk.
 * 核心拒絕存取時，畫面會顯示訊息，被拒絕的位元組顯示為 `FF`。
 * Lockdown 通常由 Secure Boot 啟用。它也會拒絕未用已註冊金鑰簽署的模組。
 * 啟用 `CONFIG_IO_STRICT_DEVMEM` 的核心，會拒絕存取驅動程式正在使用的 MMIO。以 `iomem=relaxed` 開機即可放行。
+* 核心設為唯讀的記憶體頁（例如核心程式碼），dfdd 會拒絕寫入，因為硬寫會讓系統停擺。
 * 沒有 dfdd 時，只會列出核心已知的 PCI 裝置。`echo 1 > /sys/bus/pci/rescan` 可尋找新裝置。
 
 編譯並載入驅動程式：執行 `make`，再執行 `sudo insmod bin/dfdd_drv.ko`。
@@ -124,6 +125,7 @@ menuentry "DFDK" {
 
 它也有 Multiboot 1 標頭，可用 `multiboot` 與 `module` 指令。
 
+* SYSLINUX 與 ISOLINUX 也能啟動：`KERNEL mboot.c32` 搭配 `APPEND /dfdk.elf --- /pci.ids`
 * 在沒有作業系統的情況下以 VGA 文字模式執行。
 * 使用 USB 鍵盤需要 BIOS 支援 legacy USB。
 * 無法返回 GRUB，按 `Q` 會重新啟動電腦。

@@ -58,6 +58,7 @@ UEFI looks for `pci.ids` in the root of the volume it was started from, DOS in t
 * When the kernel refuses an access, the screen says so; the bytes then show as `FF`.
 * Lockdown is usually switched on by Secure Boot. It also refuses modules that are not signed with an enrolled key.
 * Kernels with `CONFIG_IO_STRICT_DEVMEM` refuse MMIO that a driver is using. Boot with `iomem=relaxed` to allow it.
+* dfdd refuses to write to pages that the kernel keeps read only, such as its own code. Trying it would stop the system.
 * Without dfdd only the PCI devices known to the kernel are listed. `echo 1 > /sys/bus/pci/rescan` looks for new ones.
 
 To build and load the driver: `make`, then `sudo insmod bin/dfdd_drv.ko`.
@@ -131,6 +132,7 @@ menuentry "DFDK" {
 
 It also has a Multiboot 1 header for `multiboot` and `module`.
 
+* SYSLINUX and ISOLINUX start it too: `KERNEL mboot.c32` and `APPEND /dfdk.elf --- /pci.ids`
 * It runs without an OS, in VGA text mode.
 * A USB keyboard needs the legacy USB support of the BIOS.
 * `Q` restarts the computer, as there is no way back to GRUB.
