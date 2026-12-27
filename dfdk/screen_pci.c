@@ -16,6 +16,13 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * The list of PCI devices, and the configuration space of one of them as
+ * bytes. screen_text.c shows it decoded.
+ *
+ * PCI 裝置清單，以及單一裝置組態空間的位元組內容。解析後的文字由
+ * screen_text.c 顯示。
+ */
 #include "hal.h"
 #include "dfdk.h"
 
@@ -23,17 +30,20 @@
 #define ROWS_PER_PAGE   20
 
 
-int pci_show_device = 1;        /* 0: device list */
+int pci_show_device = 1;        /* 0: device list / 0：裝置清單 */
 
 static PCIData pci_list[ DFDK_MAX_PCIDEV ];
-static int last_index;          /* number of devices */
+static int last_index;          /* number of devices / 裝置數量 */
 static int curr_index;
 static int lightbar;
 static int cfg_page;
-static int decoded;             /* as text */
+static int decoded;             /* as text / 以文字顯示 */
 
 
-/* Whether the capability list has PCI Express */
+/*
+ * Whether the capability list has PCI Express
+ * 判斷 capability 鏈結中是否有 PCI Express
+ */
 static int is_pcie( const PCIData *p ) {
 
     uint16_t value = 0;
@@ -46,6 +56,7 @@ static int is_pcie( const PCIData *p ) {
     }
 
     // Bounded, the list may be broken
+    // 限制次數，因為鏈結可能損壞
     for( tries = 0 ; tries < 48 ; tries++ ) {
 
         pos = value & 0xfc;
@@ -64,6 +75,13 @@ static int is_pcie( const PCIData *p ) {
 }
 
 
+/*
+ * Finds all devices by reading the vendor ID of every possible function on
+ * the buses 0 to maxbus. Nonzero if the HAL failed.
+ *
+ * 讀取匯流排 0 至 maxbus 上每個可能功能的廠商 ID，找出所有裝置。HAL 失敗時傳
+ * 回非零。
+ */
 int pci_scan( int maxbus ) {
 
     int bus, dev, fun, col;
@@ -94,6 +112,7 @@ int pci_scan( int maxbus ) {
                 }
 
                 // Yes, it's a PCI device
+                // 有回應，是一個 PCI 裝置
                 p = &pci_list[ last_index++ ];
                 p->bus = bus;
                 p->dev = dev;
@@ -113,12 +132,20 @@ int pci_scan( int maxbus ) {
 }
 
 
+/*
+ * 4096 bytes if the platform reaches the extended space, else 256.
+ * 平台能存取延伸空間時為 4096 位元組，否則為 256。
+ */
 static int config_len( void ) {
 
     return (hal_caps() & HAL_CAP_PCIEXT) ? 4096 : HAL_PAGE_SIZE;
 }
 
 
+/*
+ * The configuration space of device i as a region. 0 after the last one.
+ * 將第 i 個裝置的組態空間描述為一段範圍。超過最後一個時傳回 0。
+ */
 int pci_region( int i, SnapRegion *r ) {
 
     if( i >= last_index ) {
@@ -136,6 +163,10 @@ int pci_region( int i, SnapRegion *r ) {
 }
 
 
+/*
+ * Finds a device by name or number, from the chosen one on.
+ * 從目前選取的裝置起，依名稱或編號搜尋。
+ */
 int pci_find( void ) {
 
     PCIData *p;
@@ -158,24 +189,40 @@ int pci_find( void ) {
 }
 
 
+/*
+ * Marks device i in the list as changed or not.
+ * 標示清單中第 i 個裝置是否有變動。
+ */
 void pci_mark( int i, int changed ) {
 
     pci_list[ i ].changed = changed;
 }
 
 
+/*
+ * Offset of the cursor in the configuration space.
+ * 游標在組態空間中的偏移。
+ */
 int pci_offset( void ) {
 
     return cfg_page * HAL_PAGE_SIZE + hex_cursor();
 }
 
 
+/*
+ * Shows a 256 byte page of the configuration space.
+ * 顯示組態空間中某個 256 位元組的頁。
+ */
 void pci_goto( int page ) {
 
     cfg_page = page;
 }
 
 
+/*
+ * Loads the name database, or takes the built-in one, and fills in the names.
+ * 載入名稱資料庫（或使用內建版本），並填入各裝置的名稱。
+ */
 void pci_names( const char *path ) {
 
     size_t len;
@@ -196,13 +243,20 @@ void pci_names( const char *path ) {
 }
 
 
+/*
+ * 32 bits, little endian.
+ * 32 位元，little endian。
+ */
 static uint32_t dword( const uint8_t *p ) {
 
     return p[ 0 ] | (p[ 1 ] << 8) | (p[ 2 ] << 16) | ((uint32_t)p[ 3 ] << 24);
 }
 
 
-/* Base address registers. High dword first, as in a 64-bit address. */
+/*
+ * Base address registers. High dword first, as in a 64-bit address.
+ * 基底位址暫存器。高 dword 在前，如同 64 位元位址的寫法。
+ */
 static void print_bars( const uint8_t *cfg ) {
 
     int type = cfg[ 0x0e ] & 0x7f;
@@ -231,6 +285,7 @@ static void print_bars( const uint8_t *cfg ) {
             if( ((low & 0x06) == 0x04) && ((i + 1) < slots) ) {
 
                 // 64-bit, takes the next register too
+                // 64 位元，連同下一個暫存器一起使用
                 high = dword( cfg + 0x14 + i * 4 );
                 tui_text( 14 + i, 56, CYAN_BLUE, "  (64-bit)" );
             }
@@ -254,6 +309,12 @@ static void print_bars( const uint8_t *cfg ) {
 }
 
 
+/*
+ * One device: 256 bytes with the hex editor, and the most important registers
+ * next to them.
+ *
+ * 單一裝置：以十六進位編輯器顯示 256 位元組，旁邊列出最重要的暫存器。
+ */
 static int device_screen( int key ) {
 
     static uint8_t cfg[ HAL_PAGE_SIZE ], page[ HAL_PAGE_SIZE ];
@@ -306,6 +367,7 @@ static int device_screen( int key ) {
     else if( (key == HKEY_UP) && !hex_edit.row && cfg_page ) {
 
         // Over the border into the next page
+        // 越過邊界，進入相鄰的頁
         cfg_page--;
         hex_edit.row = 15;
         hex_edit.input = 0;
@@ -338,6 +400,7 @@ static int device_screen( int key ) {
     //
     // Device Name
     //
+    // 裝置名稱
     if( p->ventxt[ 0 ] ) {
 
         col = tui_text( 1, 1, CYAN_BLUE, "Vendor: " );
@@ -362,6 +425,7 @@ static int device_screen( int key ) {
     //
     // PCI information
     //
+    // PCI 資訊
     tui_text( 4, 56, CYAN_BLUE, "Refresh    : ON" );
     tui_text( 5, 56, CYAN_BLUE, "Decoded    : (L)" );
     col = tui_text( 6, 56, CYAN_BLUE, "Data Width : " );
@@ -392,6 +456,7 @@ static int device_screen( int key ) {
     //
     // PCI bus, device, function number
     //
+    // PCI 匯流排、裝置、功能編號
     col = tui_text( 22, 0, WHITE_BLUE, p->pcie ? "Type: PCIe   Bus " : "Type: PCI    Bus " );
     col = tui_hex( 22, col, WHITE_BLUE, p->bus, 2 );
     col = tui_text( 22, col, WHITE_BLUE, "    Device " );
@@ -411,9 +476,14 @@ static int device_screen( int key ) {
 }
 
 
+/*
+ * Moves the bar in the list.
+ * 移動清單中的選取列。
+ */
 static void list_key( int key ) {
 
     // Show a full page if possible
+    // 盡可能顯示完整的一頁
     if( (curr_index + ROWS_PER_PAGE) > last_index ) {
 
         curr_index = last_index - ROWS_PER_PAGE;
@@ -476,6 +546,10 @@ static void list_key( int key ) {
 }
 
 
+/*
+ * Draws the list of devices.
+ * 繪製裝置清單。
+ */
 static void list_screen( int key ) {
 
     int i, row, col, attr;
@@ -520,6 +594,10 @@ static void list_screen( int key ) {
 }
 
 
+/*
+ * One frame of the list or of the device. Nonzero if the HAL failed.
+ * 繪製一次清單或裝置畫面。HAL 失敗時傳回非零。
+ */
 int pci_screen( int key ) {
 
     SnapRegion r;

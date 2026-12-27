@@ -26,6 +26,12 @@
  *
  * Nothing is ever written to the device. So sizes of the address ranges and
  * the vital product data are missing.
+ *
+ * 以 lspci -vvv 的格式，將裝置的組態空間轉成文字。capability 由 pciutils/ 中
+ * lspci 的原始程式碼解析；此檔案負責其前面的部分，以及該程式碼所需的少量 libc
+ * 與 libpci 功能，因為不是所有平台都具備。
+ *
+ * 絕不寫入裝置，因此沒有位址範圍的大小與 VPD（vital product data）。
  */
 #include "hal.h"
 #include "dfdk.h"
@@ -33,11 +39,16 @@
 
 /*
  * Output
+ * 輸出
  */
 static char out[ TEXT_SIZE ];
 static uint32_t out_len;
 
 
+/*
+ * Adds to the text. All printf() calls of the lspci code end up here.
+ * 附加到輸出文字。lspci 程式碼的所有 printf() 最後都會到這裡。
+ */
 CHECKED( 1, 2 ) static void print( const char *f, ... ) {
 
     va_list args;
@@ -48,6 +59,10 @@ CHECKED( 1, 2 ) static void print( const char *f, ... ) {
 }
 
 
+/*
+ * Like memset(), with its own name so that it does not clash.
+ * 功能同 memset()，另取名稱以免衝突。
+ */
 static void fill( void *to, int value, size_t len ) {
 
     unsigned char *p = to;
@@ -61,12 +76,13 @@ static void fill( void *to, int value, size_t len ) {
 
 /*
  * What the code of lspci expects. Its names stay within this file.
+ * lspci 程式碼預期存在的項目。這些名稱只在此檔案內有效。
  */
 #define printf(...)             print( __VA_ARGS__ )
 #define putchar( ch )           print( "%c", ch )
 #define puts( text )            print( "%s\n", text )
 #define snprintf(...)           print_to( __VA_ARGS__ )
-#define sprintf( to, ... )      print_to( to, 64, __VA_ARGS__ )     /* only a few characters */
+#define sprintf( to, ... )      print_to( to, 64, __VA_ARGS__ )     /* only a few characters / 只有少數幾個字元 */
 #define strcpy( to, from )      print_to( to, 64, "%s", from )
 #define memset                  fill
 
@@ -109,37 +125,64 @@ static const int verbose = 3;
 #include "pciutils/bitops.h"
 
 
+/*
+ * Whether that part of the configuration space is there. In lspci this reads
+ * it, here all is read before.
+ *
+ * 該段組態空間是否存在。lspci 在此讀取資料，這裡則事先已全部讀入。
+ */
 static int config_fetch( struct device *d, unsigned int pos, unsigned int len ) {
 
     return (pos + len) <= d->len;
 }
 
 
+/*
+ * One byte of the configuration space, FF beyond what was read.
+ * 組態空間中的一個位元組，超出已讀範圍時為 FF。
+ */
 static byte get_conf_byte( struct device *d, unsigned int pos ) {
 
     return (pos < d->len) ? d->config[ pos ] : 0xff;
 }
 
 
+/*
+ * 16 bits, little endian.
+ * 16 位元，little endian。
+ */
 static word get_conf_word( struct device *d, unsigned int pos ) {
 
     return get_conf_byte( d, pos ) | (get_conf_byte( d, pos + 1 ) << 8);
 }
 
 
+/*
+ * 32 bits, little endian.
+ * 32 位元，little endian。
+ */
 static u32 get_conf_long( struct device *d, unsigned int pos ) {
 
     return get_conf_word( d, pos ) | ((u32)get_conf_word( d, pos + 2 ) << 16);
 }
 
 
+/*
+ * Stands for the VPD code of lspci: the data is behind an address register
+ * that would have to be written.
+ *
+ * 取代 lspci 的 VPD 程式碼：資料必須先寫入位址暫存器才能讀取，因此不顯示。
+ */
 static void cap_vpd( struct device *d UNUSED ) {
 
     printf( "Vital Product Data\n\t\tNot shown, reading it would need a write\n" );
 }
 
 
-/* Names. NULL if there is none. */
+/*
+ * Names. NULL if there is none.
+ * 查詢名稱，沒有則為 NULL。
+ */
 static const char *lookup( char *to, int size, int cls, int a, int b, int c, int d ) {
 
     char key[ 3 ][ 12 ];
@@ -158,7 +201,10 @@ static const char *lookup( char *to, int size, int cls, int a, int b, int c, int
 }
 
 
-/* "Vendor Device" of the device itself (subven < 0) or of its subsystem */
+/*
+ * "Vendor Device" of the device itself (subven < 0) or of its subsystem
+ * 裝置本身（subven < 0）或其子系統的 "廠商 裝置" 名稱
+ */
 static char *pair_name( char *buf, int size, int ven, int dev, int subven, int subdev ) {
 
     char name1[ 160 ], name2[ 160 ];
@@ -196,12 +242,18 @@ static char *pair_name( char *buf, int size, int ven, int dev, int subven, int s
     return buf;
 }
 
-/* The only kind of name that the capabilities need */
+/*
+ * The only kind of name that the capabilities need
+ * capability 只需要這一種名稱
+ */
 #define pci_lookup_name( acc, buf, size, flags, ven, dev, subven, subdev ) \
     pair_name( buf, size, ven, dev, subven, subdev )
 
 
-/* Not our code, so it does not follow our warnings */
+/*
+ * Not our code, so it does not follow our warnings
+ * 不是我們的程式碼，所以不套用我們的警告標準
+ */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wparentheses"
 #pragma GCC diagnostic ignored "-Wsign-compare"
@@ -215,6 +267,12 @@ static char *pair_name( char *buf, int size, int ven, int dev, int subven, int s
 
 /*
  * The part before the capabilities, after lspci.c
+ * capability 之前的部分，依照 lspci.c
+ */
+
+/*
+ * The base address registers, cnt of them. A 64-bit one takes two.
+ * 顯示 cnt 個基底位址暫存器（BAR）。64 位元的 BAR 佔用兩個。
  */
 static void show_bases( struct device *d, int cnt ) {
 
@@ -254,6 +312,7 @@ static void show_bases( struct device *d, int cnt ) {
         if( type == PCI_BASE_ADDRESS_MEM_TYPE_64 ) {
 
             // The next register is the upper half
+            // 下一個暫存器是位址的高半部
             broken = (i >= (cnt - 1));
             i++;
         }
@@ -282,6 +341,10 @@ static void show_bases( struct device *d, int cnt ) {
 }
 
 
+/*
+ * The expansion ROM, whose register is elsewhere in bridges.
+ * 顯示擴充 ROM。橋接器的此暫存器位於不同位置。
+ */
 static void show_rom( struct device *d, int reg ) {
 
     u32 rom = get_conf_long( d, reg );
@@ -305,6 +368,10 @@ static void show_rom( struct device *d, int reg ) {
 }
 
 
+/*
+ * A size in the largest unit that needs no fraction.
+ * 以不產生小數的最大單位顯示大小。
+ */
 static void show_size( u64 size ) {
 
     int i;
@@ -322,6 +389,12 @@ static void show_size( u64 size ) {
 }
 
 
+/*
+ * An address window of a bridge. The limit below the base means that it is
+ * closed.
+ *
+ * 顯示橋接器的位址視窗。上限低於基底表示視窗已關閉。
+ */
 static void show_range( const char *name, u64 base, u64 limit, int bits ) {
 
     printf( "\t%s behind bridge: %0*llx-%0*llx", name, bits / 4, base, bits / 4, limit );
@@ -337,6 +410,10 @@ static void show_range( const char *name, u64 base, u64 limit, int bits ) {
 }
 
 
+/*
+ * How fast the device answers, bits 9 and 10 of the status.
+ * 裝置回應的速度，即 Status 的第 9 與第 10 位元。
+ */
 static const char *devsel( word status ) {
 
     switch( status & PCI_STATUS_DEVSEL_MASK ) {
@@ -349,6 +426,10 @@ static const char *devsel( word status ) {
 }
 
 
+/*
+ * What only a PCI to PCI bridge has, header type 1.
+ * 只有 PCI-to-PCI 橋接器才有的內容（標頭類型 1）。
+ */
 static void show_bridge( struct device *d ) {
 
     u32 io_base = get_conf_byte( d, PCI_IO_BASE ), io_limit = get_conf_byte( d, PCI_IO_LIMIT );
@@ -437,6 +518,10 @@ static void show_bridge( struct device *d ) {
 }
 
 
+/*
+ * What only a CardBus bridge has, header type 2.
+ * 只有 CardBus 橋接器才有的內容（標頭類型 2）。
+ */
 static void show_cardbus( struct device *d ) {
 
     word cmd = get_conf_word( d, PCI_COMMAND ), brc = get_conf_word( d, PCI_CB_BRIDGE_CONTROL ), exca;
@@ -493,6 +578,12 @@ static void show_cardbus( struct device *d ) {
 }
 
 
+/*
+ * Command, status, latency and interrupt, which all types have. normal:
+ * header type 0.
+ *
+ * 所有類型共有的 Command、Status、Latency 與中斷。normal 表示標頭類型 0。
+ */
 static void show_common( struct device *d, int normal ) {
 
     word cmd = get_conf_word( d, PCI_COMMAND ), status = get_conf_word( d, PCI_STATUS );
@@ -586,6 +677,10 @@ static void show_common( struct device *d, int normal ) {
 }
 
 
+/*
+ * The first line with the names, and the subsystem.
+ * 含有名稱的第一行，以及子系統。
+ */
 static void show_header( struct device *d ) {
 
     struct pci_dev *p = d->dev;
@@ -640,7 +735,10 @@ static void show_header( struct device *d ) {
 }
 
 
-/* What libpci finds out about a device */
+/*
+ * What libpci finds out about a device
+ * 取得 libpci 會提供的裝置資訊
+ */
 static void fill_info( struct device *d, int type ) {
 
     struct pci_dev *p = d->dev;
@@ -679,6 +777,7 @@ static void fill_info( struct device *d, int type ) {
     else if( (type == PCI_HEADER_TYPE_BRIDGE) && (get_conf_word( d, PCI_STATUS ) & PCI_STATUS_CAP_LIST) ) {
 
         // Bounded, the list may be broken
+        // 限制次數，因為鏈結可能損壞
         pos = get_conf_byte( d, PCI_CAPABILITY_LIST ) & ~3;
         for( tries = 0 ; (pos >= 0x40) && (get_conf_byte( d, pos ) != PCI_CAP_ID_SSVID) ; tries++ ) {
 
@@ -698,6 +797,8 @@ static void fill_info( struct device *d, int type ) {
 /*
  * config has 256 or 4096 bytes. The result ends with 0 and stays until the
  * next call.
+ *
+ * config 為 256 或 4096 位元組。結果以 0 結尾，並保留到下次呼叫為止。
  */
 const char *pci_text( int bus, int dev, int fun, const uint8_t *config, int len ) {
 
@@ -718,6 +819,8 @@ const char *pci_text( int bus, int dev, int fun, const uint8_t *config, int len 
     out_len = 0;
     show_header( &d );
 
+    // Nothing after the first 16 bytes is known then
+    // 此時前 16 位元組之後的內容都無從得知
     if( type > PCI_HEADER_TYPE_CARDBUS ) {
 
         printf( "\t!!! Unknown header type %02x\n", type );

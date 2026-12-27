@@ -22,6 +22,12 @@
  * Opening it gives this process I/O privilege. Its PCI calls take an 8-bit
  * offset, so the PCIe extended space is reached through ECAM instead, which
  * needs the ACPI tables to be findable in the BIOS area (not on UEFI boot).
+ *
+ * Haiku：使用系統內建的 "poke" 驅動程式。
+ *
+ * 開啟後，此程序即取得 I/O 權限。它的 PCI 呼叫只接受 8 位元偏移，所以 PCIe 延
+ * 伸空間改由 ECAM 存取，前提是能在 BIOS 區域找到 ACPI 表格（以 UEFI 開機時不
+ * 行）。
  */
 #include <Drivers.h>
 #include <OS.h>
@@ -33,7 +39,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "poke.h"      /* copy of a Haiku private header, MIT */
+#include "poke.h"      /* copy of a Haiku private header, MIT / Haiku 私有標頭檔的副本，MIT 授權 */
 
 #include "../hal.h"
 #include "../posix/posix.h"
@@ -53,9 +59,13 @@ const char *const platform_pciids[] = {
 static int poke_fd = -1;
 static mem_map_args mapping;
 static int mapped;
-static uint64_t phys_limit;         /* first address the CPU cannot reach */
+static uint64_t phys_limit;         /* first address the CPU cannot reach / CPU 無法存取的第一個位址 */
 
 
+/*
+ * Gives the mapped page back.
+ * 釋放已對應的分頁。
+ */
 static void unmap( void ) {
 
     if( mapped ) {
@@ -66,11 +76,18 @@ static void unmap( void ) {
 }
 
 
+/*
+ * Maps the page of an address, if it is not the one that is mapped already.
+ * NULL if that fails.
+ *
+ * 對應某位址所在的分頁（若尚未對應）。失敗時為 NULL。
+ */
 static volatile uint8_t *map( uint64_t addr ) {
 
     uint64_t base = addr & ~(uint64_t)(MAP_SIZE - 1);
 
     // The driver maps such addresses anyway and the access then faults
+    // 驅動程式仍會對應這類位址，但存取時會發生錯誤
     if( addr >= phys_limit ) {
 
         return NULL;
@@ -100,6 +117,10 @@ static volatile uint8_t *map( uint64_t addr ) {
 }
 
 
+/*
+ * Reads one value of physical memory, see x86.h.
+ * 讀取實體記憶體的一個值，請見 x86.h。
+ */
 uint32_t phys_read( uint64_t addr, int size ) {
 
     volatile uint8_t *p = map( addr );
@@ -108,6 +129,10 @@ uint32_t phys_read( uint64_t addr, int size ) {
 }
 
 
+/*
+ * Writes one value to physical memory, see x86.h.
+ * 將一個值寫入實體記憶體，請見 x86.h。
+ */
 void phys_write( uint64_t addr, uint32_t value, int size ) {
 
     volatile uint8_t *p = map( addr );
@@ -119,7 +144,10 @@ void phys_write( uint64_t addr, uint32_t value, int size ) {
 }
 
 
-/* Physical address width from CPUID, 36 bits if not reported */
+/*
+ * Physical address width from CPUID, 36 bits if not reported
+ * 由 CPUID 取得實體位址寬度，未提供時視為 36 位元
+ */
 static uint64_t cpu_phys_limit( void ) {
 
     unsigned int eax = 0, ebx, ecx, edx;
@@ -134,6 +162,10 @@ static uint64_t cpu_phys_limit( void ) {
 }
 
 
+/*
+ * Gets access to the hardware. Nonzero, after saying why, if that fails.
+ * 取得硬體存取權。失敗時先說明原因，再傳回非零。
+ */
 int platform_open( const char *device ) {
 
     (void)device;
@@ -151,6 +183,10 @@ int platform_open( const char *device ) {
 }
 
 
+/*
+ * Gives the access back.
+ * 釋放硬體存取權。
+ */
 void platform_close( void ) {
 
     unmap();
@@ -158,14 +194,21 @@ void platform_close( void ) {
 }
 
 
+/*
+ * Which of the optional abilities this platform has.
+ * 此平台具備哪些選用能力。
+ */
 unsigned int hal_caps( void ) {
 
     return HAL_CAP_MEM64 | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
 }
 
 
+/* PCI */
+
 /*
- * PCI
+ * One PCI request to the driver, only for the first 256 bytes.
+ * 向驅動程式送出一次 PCI 請求，只適用於前 256 位元組。
  */
 static int pci_access( uint32 op, int bus, int dev, int fun, int reg, int size, uint32 *value ) {
 
@@ -190,6 +233,10 @@ static int pci_access( uint32 op, int bus, int dev, int fun, int reg, int size, 
 }
 
 
+/*
+ * Reads 16 bits of the configuration space.
+ * 讀取組態空間的 16 位元。
+ */
 int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 
     uint32 data = 0;
@@ -200,6 +247,10 @@ int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 }
 
 
+/*
+ * Writes one value to the configuration space, and no other bytes.
+ * 將一個值寫入組態空間，不影響其他位元組。
+ */
 int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
     uint32 data = value;
@@ -219,6 +270,10 @@ int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size 
 }
 
 
+/*
+ * Reads one of the 16 pages of 256 bytes.
+ * 讀取 16 頁中的一頁，每頁 256 位元組。
+ */
 int hal_pci_read_page( int bus, int dev, int fun, int num, uint8_t *buf ) {
 
     uint64_t addr;
@@ -258,6 +313,12 @@ int hal_pci_read_page( int bus, int dev, int fun, int num, uint8_t *buf ) {
 
 /*
  * Physical memory
+ * 實體記憶體
+ */
+
+/*
+ * Writes one value to physical memory with one access.
+ * 以單次存取將一個值寫入實體記憶體。
  */
 int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 
@@ -266,6 +327,10 @@ int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 }
 
 
+/*
+ * Reads 256 bytes of physical memory, size bytes at a time.
+ * 讀取 256 位元組的實體記憶體，每次存取 size 位元組。
+ */
 int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
     x86_read_page( addr, buf, size );
@@ -273,6 +338,10 @@ int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 }
 
 
+/*
+ * Where the ACPI and SMBIOS tables begin, as far as the system tells.
+ * 系統所提供的 ACPI 與 SMBIOS 表格起始位址。
+ */
 void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
 
     (void)rsdp;

@@ -16,6 +16,10 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * The parts of the HAL that are the same on DOS, UEFI and without an OS.
+ * HAL 中，DOS、UEFI 與無作業系統環境共用的部分。
+ */
 #include "../hal.h"
 #include "x86.h"
 
@@ -26,6 +30,7 @@
 
 /*
  * PCI. The first 256 bytes always go through 0xCF8/0xCFC.
+ * PCI。前 256 位元組一律透過 0xCF8/0xCFC 存取。
  */
 static void select( int bus, int dev, int fun, int reg ) {
 
@@ -33,6 +38,10 @@ static void select( int bus, int dev, int fun, int reg ) {
 }
 
 
+/*
+ * Reads 16 bits of the configuration space.
+ * 讀取組態空間的 16 位元。
+ */
 int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 
     uint32_t orig = x86_inl( PCI_ADDR_PORT );
@@ -45,6 +54,10 @@ int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 }
 
 
+/*
+ * Writes one value to the configuration space, and no other bytes.
+ * 將一個值寫入組態空間，不影響其他位元組。
+ */
 int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
     uint32_t orig;
@@ -69,6 +82,10 @@ int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size 
 }
 
 
+/*
+ * Reads one of the 16 pages of 256 bytes.
+ * 讀取 16 頁中的一頁，每頁 256 位元組。
+ */
 int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 
     uint32_t orig, value;
@@ -106,6 +123,12 @@ int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 
 /*
  * Memory, I/O ports, CMOS
+ * 記憶體、I/O port、CMOS
+ */
+
+/*
+ * Writes one value to physical memory with one access.
+ * 以單次存取將一個值寫入實體記憶體。
  */
 int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 
@@ -114,6 +137,10 @@ int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 }
 
 
+/*
+ * Reads 256 bytes of physical memory, size bytes at a time.
+ * 讀取 256 位元組的實體記憶體，每次存取 size 位元組。
+ */
 int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
     x86_read_page( addr, buf, size );
@@ -121,12 +148,20 @@ int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 }
 
 
+/*
+ * Why the program had to end.
+ * 程式必須結束的原因。
+ */
 const char *hal_error( void ) {
 
     return "";
 }
 
 
+/*
+ * Why something was refused, once. See hal.h.
+ * 某項存取被拒絕的原因，只傳回一次。請見 hal.h。
+ */
 const char *hal_notice( void ) {
 
     return NULL;

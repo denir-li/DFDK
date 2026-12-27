@@ -16,6 +16,10 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * I/O ports for the kernel module.
+ * 核心模組的 I/O port 存取。
+ */
 #include <linux/module.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
@@ -27,12 +31,21 @@
 extern spinlock_t dfdd_lock;
 
 
+/*
+ * Reads one port with an access of 1, 2 or 4 bytes. The address wraps at 64K,
+ * as there are no more ports.
+ *
+ * 以 1、2 或 4 位元組的寬度讀取一個埠。位址超過 64K 會繞回，因為 I/O 空間只有
+ * 這麼大。
+ */
 unsigned int dfdd_io_read( unsigned int addr, int size ) {
 
     unsigned long flags;
     unsigned int value;
 
     addr &= 0xffff;
+    // The lock keeps this apart from the index and data accesses of other commands
+    // 以 lock 避免和其他命令的 index/data 存取互相干擾
     spin_lock_irqsave( &dfdd_lock, flags );
 
     switch( size ) {
@@ -47,6 +60,10 @@ unsigned int dfdd_io_read( unsigned int addr, int size ) {
 }
 
 
+/*
+ * Writes one port with an access of 1, 2 or 4 bytes.
+ * 以 1、2 或 4 位元組的寬度寫入一個埠。
+ */
 void dfdd_io_write( unsigned int value, unsigned int addr, int size ) {
 
     unsigned long flags;
@@ -65,6 +82,10 @@ void dfdd_io_write( unsigned int value, unsigned int addr, int size ) {
 }
 
 
+/*
+ * Reads 256 bytes of ports, size bytes at a time.
+ * 讀取連續 256 位元組的埠，每次存取 size 位元組。
+ */
 void dfdd_io_read_256byte( struct dfdd_io_t *pio, int size ) {
 
     unsigned int value;

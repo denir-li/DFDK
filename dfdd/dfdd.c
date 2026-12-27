@@ -16,6 +16,14 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * The Linux kernel module: one character device, /dev/dfdd, whose ioctl
+ * commands read and write the hardware for dfdk. It is optional, dfdk also
+ * works without it. Only root can open the device.
+ *
+ * Linux 核心模組：建立一個字元裝置 /dev/dfdd，由 ioctl 命令替 dfdk 讀寫硬體。
+ * 此模組為選用，沒有它 dfdk 也能執行。只有 root 能開啟這個裝置。
+ */
 #include <linux/module.h>
 #include <linux/init.h>
 #include <linux/errno.h>
@@ -42,19 +50,31 @@ DEFINE_SPINLOCK( dfdd_lock );
 
 
 // Commands come in byte, word, dword order
+// 命令依 byte、word、dword 的順序排列，所以由命令編號的差值就能算出存取寬度。
 static int dfdd_size( unsigned int cmd, unsigned int first ) {
 
     return 1 << (cmd - first);
 }
 
 
-/* Access size for 256 bytes. Only aligned accesses stay within a page. */
+/*
+ * Access size for 256 bytes. Only aligned accesses stay within a page.
+ * 一次讀 256 位元組時的存取寬度。只有對齊的存取才不會跨越記憶體分頁。
+ */
 static int dfdd_mass_size( unsigned int size, unsigned long long addr ) {
 
     return (((size == 2) || (size == 4)) && !(addr & (size - 1))) ? size : 1;
 }
 
 
+/*
+ * All commands. The structure for the command is copied from the program, the
+ * access is done, and for reads it is copied back with the result. Returns 0
+ * or a negative error number.
+ *
+ * 所有命令的進入點。先從使用者程式複製該命令的結構，執行存取，若是讀取再把結
+ * 果複製回去。成功傳回 0，失敗傳回負的錯誤碼。
+ */
 static long dfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg ) {
 
     union {
@@ -68,6 +88,8 @@ static long dfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
     u32 low, high;
     void __user *argp = (void __user *)arg;
 
+    // Only printed if built with DFDD_DEBUG
+    // 只有在定義 DFDD_DEBUG 編譯時才會印出
     DBGPRINT( "cmd %u\n", cmd );
 
     switch( cmd ) {
@@ -76,6 +98,7 @@ static long dfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
         //
         // PCI Functions
         //
+        // PCI 功能
         case DFDD_PCI_READ_BYTE:
         case DFDD_PCI_READ_WORD:
         case DFDD_PCI_READ_DWORD:
@@ -98,6 +121,7 @@ static long dfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
         //
         // PCIe Functions, 4KB configuration space
         //
+        // PCIe 功能，4KB 組態空間
         case DFDD_PCIE_READ_BYTE:
         case DFDD_PCIE_READ_WORD:
         case DFDD_PCIE_READ_DWORD:
@@ -120,6 +144,7 @@ static long dfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
         //
         // Memory Functions
         //
+        // 記憶體功能
         case DFDD_MEM_READ_BYTE:
         case DFDD_MEM_READ_WORD:
         case DFDD_MEM_READ_DWORD:
@@ -142,6 +167,7 @@ static long dfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
         //
         // IO Functions
         //
+        // I/O port 功能
         case DFDD_IO_READ_BYTE:
         case DFDD_IO_READ_WORD:
         case DFDD_IO_READ_DWORD:
@@ -165,12 +191,15 @@ static long dfdd_ioctl( struct file *file, unsigned int cmd, unsigned long arg )
         //
         // MSR Functions
         //
+        // MSR 功能
         case DFDD_MSR_READ:
             DFDD_GET( d.msr );
             if( (d.msr.cpu >= nr_cpu_ids) || !cpu_online( d.msr.cpu ) ) {
 
                 return -ENXIO;
             }
+            // The _safe variant returns an error instead of an oops for an MSR that does not exist
+            // _safe 版本遇到不存在的 MSR 會傳回錯誤，而不是造成核心 oops
             if( rdmsr_safe_on_cpu( d.msr.cpu, d.msr.idx, &low, &high ) ) {
 
                 return -EIO;
@@ -207,6 +236,10 @@ static struct miscdevice dfdd_dev = {
 };
 
 
+/*
+ * Called when the module is loaded: creates /dev/dfdd.
+ * 載入模組時呼叫：建立 /dev/dfdd。
+ */
 static int __init dfdd_init( void ) {
 
     int ret;
@@ -214,6 +247,7 @@ static int __init dfdd_init( void ) {
     printk( KERN_INFO "dfdd: Denir Firmware Debug Driver Version %s\n", DFDD_VERSION );
 
     // Register character device
+    // 註冊字元裝置
     ret = misc_register( &dfdd_dev );
     if( ret < 0 ) {
 
@@ -224,6 +258,10 @@ static int __init dfdd_init( void ) {
 }
 
 
+/*
+ * Called when the module is removed.
+ * 卸載模組時呼叫。
+ */
 static void __exit dfdd_exit( void ) {
 
     misc_deregister( &dfdd_dev );

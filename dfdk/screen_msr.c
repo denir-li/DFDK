@@ -16,12 +16,22 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * The MSRs of one CPU: 16 numbers from any on, or a list of the well-known
+ * ones.
+ *
+ * 單一 CPU 的 MSR：從任意編號起的 16 個，或常用 MSR 清單。
+ */
 #include "hal.h"
 #include "dfdk.h"
 
 
 #define ROWS            16
-#define REFRESH_FRAMES  64          /* every access may interrupt another CPU */
+/*
+ * every access may interrupt another CPU
+ * 每次存取都可能中斷另一個 CPU，因此降低更新頻率
+ */
+#define REFRESH_FRAMES  64
 
 
 static const struct {
@@ -132,7 +142,10 @@ static const struct {
 #define KNOWN           (int)(sizeof( known ) / sizeof( known[ 0 ] ))
 
 
-/* One line on the screen, and one entry in a saved file */
+/*
+ * One line on the screen, and one entry in a saved file
+ * 畫面上的一行，同時也是存檔中的一筆
+ */
 typedef struct {
 
     uint32_t    idx;
@@ -142,18 +155,22 @@ typedef struct {
 } Entry;
 
 static Entry rows[ ROWS ];
-static uint64_t base;               /* first MSR on the screen */
-static int addr_input;              /* see hex_address()       */
-static int only_known, top;         /* the list of known MSRs  */
+static uint64_t base;               /* first MSR on the screen / 畫面上的第一個 MSR */
+static int addr_input;              /* see hex_address() / 請見 hex_address() */
+static int only_known, top;         /* the list of known MSRs / 已知 MSR 的清單 */
 static int row, cpu;
-static int digits;                  /* typed of a new value    */
+static int digits;                  /* typed of a new value / 新值已輸入的位數 */
 static uint64_t typed;
-static int stale;                   /* frames until refresh    */
+static int stale;                   /* frames until refresh / 距離下次更新的畫面數 */
 
 static Entry saved[ KNOWN ];
 static int comparing;
 
 
+/*
+ * The name of a known MSR, or an empty text.
+ * 已知 MSR 的名稱，未知則為空字串。
+ */
 static const char *name_of( uint32_t idx ) {
 
     int i;
@@ -170,6 +187,12 @@ static const char *name_of( uint32_t idx ) {
 }
 
 
+/*
+ * The saved entry of an MSR. NULL if there is none, or if nothing is being
+ * compared.
+ *
+ * 某個 MSR 的存檔內容。沒有存檔或未進行比較時為 NULL。
+ */
 static const Entry *old_entry( uint32_t idx ) {
 
     int i;
@@ -186,12 +209,22 @@ static const Entry *old_entry( uint32_t idx ) {
 }
 
 
+/*
+ * Whether an entry changed: another value, or readable in only one of the
+ * two.
+ *
+ * 判斷項目是否改變：數值不同，或只有其中一方能讀取。
+ */
 static int differs( const Entry *now, const Entry *old ) {
 
     return old && ((now->valid != old->valid) || (now->valid && (now->value != old->value)));
 }
 
 
+/*
+ * Reads one MSR, and remembers whether that was possible.
+ * 讀取一個 MSR，並記錄是否成功。
+ */
 static void read_entry( Entry *e, uint32_t idx ) {
 
     e->idx = idx;
@@ -203,12 +236,20 @@ static void read_entry( Entry *e, uint32_t idx ) {
 }
 
 
+/*
+ * The number of the MSR on a line of the screen.
+ * 畫面上某一行對應的 MSR 編號。
+ */
 static uint32_t row_index( int i ) {
 
     return only_known ? known[ top + i ].idx : (uint32_t)base + i;
 }
 
 
+/*
+ * Called when the screen is chosen: asks for a number.
+ * 選擇此畫面時呼叫：要求輸入編號。
+ */
 void msr_enter( void ) {
 
     only_known = 0;
@@ -219,6 +260,10 @@ void msr_enter( void ) {
 }
 
 
+/*
+ * Called before another screen is chosen: drops what was not confirmed.
+ * 切換到其他畫面之前呼叫：捨棄尚未確認的輸入。
+ */
 void msr_leave( void ) {
 
     if( addr_input ) {
@@ -229,6 +274,10 @@ void msr_leave( void ) {
 }
 
 
+/*
+ * Moves the cursor by some lines, and scrolls at the borders.
+ * 將游標移動數行，並在邊界處捲動。
+ */
 static void move( int by ) {
 
     if( only_known ) {
@@ -251,6 +300,10 @@ static void move( int by ) {
 }
 
 
+/*
+ * Input of a new value of up to 64 bits. Enter writes it.
+ * 輸入最長 64 位元的新值，按 Enter 寫入。
+ */
 static void value_key( int key ) {
 
     int cpus = hal_cpu_count(), digit = hex_digit( key );
@@ -299,6 +352,10 @@ static void value_key( int key ) {
 }
 
 
+/*
+ * One frame of MSRs. Nonzero if the HAL failed.
+ * 繪製一次 MSR 畫面。HAL 失敗時傳回非零。
+ */
 int msr_screen( int key ) {
 
     const Entry *old;
@@ -369,6 +426,7 @@ int msr_screen( int key ) {
             if( old->valid ) {
 
                 // The half that is different, or the lower one
+                // 標示有差異的那一半，沒有則為低半部
                 tui_hex( 5 + i, 65, CHANGED, (uint32_t)old->value, 8 );
                 if( (old->value >> 32) != (rows[ i ].value >> 32) ) {
 
@@ -391,7 +449,10 @@ int msr_screen( int key ) {
 }
 
 
-/* By name, in the list of the known ones */
+/*
+ * By name, in the list of the known ones
+ * 依名稱，在已知 MSR 的清單中搜尋
+ */
 int msr_find( void ) {
 
     int i, at = only_known ? top + row : -1;
@@ -413,6 +474,7 @@ int msr_find( void ) {
 
 /*
  * Saving and comparing, of the known MSRs of this CPU
+ * 存檔與比較目前 CPU 的已知 MSR
  */
 void msr_file_name( char *name ) {
 
@@ -422,6 +484,10 @@ void msr_file_name( char *name ) {
 }
 
 
+/*
+ * Saves the known MSRs of this CPU, 16 bytes each.
+ * 儲存目前 CPU 的已知 MSR，每筆 16 位元組。
+ */
 void msr_save( const char *name ) {
 
     static Entry now[ KNOWN ];
@@ -442,6 +508,10 @@ void msr_save( const char *name ) {
 }
 
 
+/*
+ * Loads a saved file and marks what is different.
+ * 載入存檔並標示不同之處。
+ */
 void msr_compare( const char *name ) {
 
     static char text[ 80 ];
@@ -465,6 +535,7 @@ void msr_compare( const char *name ) {
     for( i = len / sizeof( Entry ) ; i < KNOWN ; i++ ) {
 
         // From a version that knew less
+        // 由已知 MSR 較少的舊版本產生
         saved[ i ].idx = 0xffffffff;
     }
 
@@ -488,6 +559,10 @@ void msr_compare( const char *name ) {
 }
 
 
+/*
+ * Goes to the next MSR that is different.
+ * 跳到下一個不同的 MSR。
+ */
 void msr_next( void ) {
 
     Entry now;

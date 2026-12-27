@@ -16,7 +16,10 @@
  * GNU General Public License for more details.
  *
  */
-/* UEFI x64 application, built with MinGW-w64 and the gnu-efi headers */
+/*
+ * UEFI x64 application, built with MinGW-w64 and the gnu-efi headers
+ * UEFI x64 應用程式，以 MinGW-w64 與 gnu-efi 標頭檔編譯
+ */
 #include <efi.h>
 
 #include "../hal.h"
@@ -24,14 +27,17 @@
 #include "../x86/x86.h"
 
 
-#define CLOCK_FRAMES    100         /* GetTime() is slow on some firmware */
+#define CLOCK_FRAMES    100         /* GetTime() is slow on some firmware / 某些韌體的 GetTime() 很慢 */
 
 
 static EFI_HANDLE image;
 static EFI_SYSTEM_TABLE *st;
 
 
-/* GCC generates calls to these */
+/*
+ * GCC generates calls to these
+ * GCC 會產生對這些函式的呼叫
+ */
 void *memset( void *to, int value, size_t len ) {
 
     volatile unsigned char *p = to;
@@ -40,6 +46,10 @@ void *memset( void *to, int value, size_t len ) {
     return to;
 }
 
+/*
+ * Like the libc function.
+ * 功能同 libc 的同名函式。
+ */
 void *memcpy( void *to, const void *from, size_t len ) {
 
     volatile unsigned char *p = to;
@@ -54,6 +64,9 @@ void *memcpy( void *to, const void *from, size_t len ) {
  * Physical memory. UEFI maps it one to one, but not necessarily all of it,
  * and an access to a missing page would hang the machine. So look the page
  * up first. Returns 0: not mapped, 1: read only, 2: writable.
+ *
+ * 實體記憶體。UEFI 採一對一對應，但不一定涵蓋全部，存取不存在的分頁會讓機器停
+ * 擺，所以先查詢分頁表。傳回 0：未對應，1：唯讀，2：可寫入。
  */
 static int lookup( uint64_t addr ) {
 
@@ -76,6 +89,7 @@ static int lookup( uint64_t addr ) {
     last_result = 0;
 
     // Only the lower half is an identity mapping
+    // 只有低半部是一對一對應
     if( addr >> (level * 9 + 11) ) {
 
         return 0;
@@ -103,17 +117,26 @@ static int lookup( uint64_t addr ) {
     }
 
     // Without write protection the CPU ignores read only pages
+    // 沒有啟用寫入保護時，CPU 會忽略唯讀分頁
     last_result = (writable || !(cr0 & (1 << 16))) ? 2 : 1;
     return last_result;
 }
 
 
+/*
+ * Reads one value of physical memory, see x86.h.
+ * 讀取實體記憶體的一個值，請見 x86.h。
+ */
 uint32_t phys_read( uint64_t addr, int size ) {
 
     return lookup( addr ) ? x86_peek( (void *)addr, size ) : 0xffffffff;
 }
 
 
+/*
+ * Writes one value to physical memory, see x86.h.
+ * 將一個值寫入實體記憶體，請見 x86.h。
+ */
 void phys_write( uint64_t addr, uint32_t value, int size ) {
 
     if( lookup( addr ) == 2 ) {
@@ -123,6 +146,10 @@ void phys_write( uint64_t addr, uint32_t value, int size ) {
 }
 
 
+/*
+ * Which of the optional abilities this platform has.
+ * 此平台具備哪些選用能力。
+ */
 unsigned int hal_caps( void ) {
 
     return HAL_CAP_MEM64 | HAL_CAP_MSR | HAL_CAP_VARS | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
@@ -131,6 +158,12 @@ unsigned int hal_caps( void ) {
 
 /*
  * Screen and keyboard
+ * 螢幕與鍵盤
+ */
+
+/*
+ * Shows a piece of text with one attribute.
+ * 以單一屬性顯示一段文字。
  */
 void con_draw( int row, int col, unsigned char attr, const char *text, int len ) {
 
@@ -138,6 +171,7 @@ void con_draw( int row, int col, unsigned char attr, const char *text, int len )
     int i;
 
     // The unused last line would scroll the screen
+    // 使用最後一行會造成畫面捲動，因此不使用
     if( row == (TUI_ROWS - 1) ) {
 
         return;
@@ -155,11 +189,19 @@ void con_draw( int row, int col, unsigned char attr, const char *text, int len )
 }
 
 
+/*
+ * All changes of this frame have been drawn.
+ * 本次畫面的變動已全部繪製完成。
+ */
 void con_present( void ) {
 
 }
 
 
+/*
+ * The next key, or HKEY_NONE. Never waits.
+ * 下一個按鍵，沒有則為 HKEY_NONE。絕不等待。
+ */
 int con_getkey( void ) {
 
     EFI_INPUT_KEY key;
@@ -192,6 +234,12 @@ int con_getkey( void ) {
 
 /*
  * System
+ * 系統
+ */
+
+/*
+ * Local time of day.
+ * 目前的本地時間。
  */
 void sys_time( int *hour, int *min, int *sec ) {
 
@@ -209,13 +257,20 @@ void sys_time( int *hour, int *min, int *sec ) {
 }
 
 
+/*
+ * Short pause between two frames, so that the CPU is not kept busy.
+ * 兩次畫面之間的短暫停頓，避免 CPU 持續忙碌。
+ */
 void sys_idle( void ) {
 
     st->BootServices->Stall( 1000 );
 }
 
 
-/* path is relative to the root of the volume the program was started from */
+/*
+ * path is relative to the root of the volume the program was started from
+ * path 相對於啟動此程式的磁碟區根目錄
+ */
 static EFI_FILE_HANDLE open_file( const char *path, UINT64 mode ) {
 
     static EFI_GUID image_guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
@@ -250,6 +305,10 @@ static EFI_FILE_HANDLE open_file( const char *path, UINT64 mode ) {
 }
 
 
+/*
+ * Loads a whole file into memory, NULL if that fails.
+ * 將整個檔案讀入記憶體，失敗時為 NULL。
+ */
 char *sys_load_file( const char *path, size_t *len ) {
 
     static EFI_GUID info_guid = EFI_FILE_INFO_ID;
@@ -283,6 +342,10 @@ char *sys_load_file( const char *path, size_t *len ) {
 }
 
 
+/*
+ * Writes the next part of a file, see hal.h.
+ * 寫入檔案的下一部分，請見 hal.h。
+ */
 int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len ) {
 
     EFI_FILE_HANDLE file;
@@ -290,6 +353,7 @@ int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len 
     int failed;
 
     // Opening does not make an existing file shorter
+    // 開啟既有檔案並不會將其縮短
     if( !off && (file = open_file( path, EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE )) ) {
 
         file->Delete( file );
@@ -307,6 +371,10 @@ int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len 
 }
 
 
+/*
+ * Reads a part of a file, see hal.h.
+ * 讀取檔案的一部分，請見 hal.h。
+ */
 long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
 
     EFI_FILE_HANDLE file = open_file( path, EFI_FILE_MODE_READ );
@@ -318,6 +386,7 @@ long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
     }
 
     // Beyond the end is an error on some firmware
+    // 在某些韌體上，超出結尾會傳回錯誤
     if( EFI_ERROR( file->SetPosition( file, off ) ) || EFI_ERROR( file->Read( file, &size, buf ) ) ) {
 
         size = 0;
@@ -328,7 +397,10 @@ long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
 }
 
 
-/* Address of a table that the firmware announces, or 0 */
+/*
+ * Address of a table that the firmware announces, or 0
+ * 韌體公布的表格位址，或 0
+ */
 static uint64_t find_table( const EFI_GUID *guid ) {
 
     const uint32_t *want = (const uint32_t *)guid, *have;
@@ -348,6 +420,10 @@ static uint64_t find_table( const EFI_GUID *guid ) {
 }
 
 
+/*
+ * Where the ACPI and SMBIOS tables begin, as far as the system tells.
+ * 系統所提供的 ACPI 與 SMBIOS 表格起始位址。
+ */
 void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
 
     static const EFI_GUID acpi20 = { 0x8868e871, 0xe4f1, 0x11d3, { 0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 } };
@@ -365,6 +441,14 @@ void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
 
 /*
  * Variables
+ * 變數
+ */
+
+/*
+ * The next UEFI variable, from the first one again if first is set. Nonzero
+ * after the last.
+ *
+ * 取得下一個 UEFI 變數；first 不為 0 時從頭開始。超過最後一個時傳回非零。
  */
 int hal_var_next( HalVar *v, int first ) {
 
@@ -392,6 +476,10 @@ int hal_var_next( HalVar *v, int first ) {
 }
 
 
+/*
+ * The contents of a UEFI variable. Returns the length, negative if it failed.
+ * 讀取 UEFI 變數的內容。傳回長度，失敗時為負值。
+ */
 long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max ) {
 
     EFI_GUID guid;
@@ -408,6 +496,10 @@ long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max ) {
 }
 
 
+/*
+ * The entry point that the firmware calls.
+ * 由韌體呼叫的進入點。
+ */
 EFI_STATUS EFIAPI efi_main( EFI_HANDLE handle, EFI_SYSTEM_TABLE *table ) {
 
     uint64_t rsdp, smbios;
@@ -418,6 +510,7 @@ EFI_STATUS EFIAPI efi_main( EFI_HANDLE handle, EFI_SYSTEM_TABLE *table ) {
     mode = st->ConOut->Mode->Mode;
 
     // Started as a boot option there is a 5 minute watchdog
+    // 以開機選項啟動時，會有 5 分鐘的看門狗
     st->BootServices->SetWatchdogTimer( 0, 0, 0, NULL );
 
     hal_firmware( &rsdp, &smbios );
@@ -427,6 +520,7 @@ EFI_STATUS EFIAPI efi_main( EFI_HANDLE handle, EFI_SYSTEM_TABLE *table ) {
     }
 
     // Mode 0 is always 80x25
+    // 模式 0 固定為 80x25
     st->ConOut->SetMode( st->ConOut, 0 );
     st->ConOut->EnableCursor( st->ConOut, FALSE );
 

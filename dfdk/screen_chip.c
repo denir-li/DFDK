@@ -19,6 +19,10 @@
  * Chips behind an index and a data port: Super I/O chips, and any other pair.
  * How to open and to tell them is known from superiotool of coreboot and the
  * Linux drivers nct6775, f71882fg and it87. No code of them is used.
+ *
+ * 透過 index/data port 存取的晶片：Super I/O，以及其他任意一組。晶片的開啟與辨
+ * 識方式參考 coreboot 的 superiotool，以及 Linux 驅動程式 nct6775、f71882fg、
+ * it87，但未使用其任何程式碼。
  */
 #include "hal.h"
 #include "dfdk.h"
@@ -26,16 +30,22 @@
 
 #define REG_LDN         0x07
 #define REG_ID          0x20
-#define REG_VENDOR      0x23        /* Fintek only */
+#define REG_VENDOR      0x23        /* Fintek only / 僅 Fintek 具備 */
 #define REG_ACTIVE      0x30
 #define REG_BASE        0x60
 #define REG_IRQ         0x70
 
-/* The CMOS: bit 7 of the index port switches NMIs off, and it cannot be read back */
+/*
+ * The CMOS: bit 7 of the index port switches NMIs off, and it cannot be read back
+ * CMOS：index port 的第 7 位元會關閉 NMI，而且無法讀回
+ */
 #define CMOS_INDEX      0x70
 #define CMOS_IDLE       0x0d
 
-/* This as an index is the key that closes many chips, so it is left out */
+/*
+ * This as an index is the key that closes many chips, so it is left out
+ * 以此值作為索引，會關閉許多晶片的設定模式，因此略過
+ */
 #define CLOSING         0xaa
 
 
@@ -43,7 +53,10 @@ enum { PORT_2E, PORT_4E, ANY_PAIR, TCO, ENTRIES };
 
 enum { NOTHING, NUVOTON, ITE, ITE_EC, FINTEK, SMSC, ASPEED, NSC, OTHER };
 
-/* What has to be written to the index port first */
+/*
+ * What has to be written to the index port first
+ * 必須先寫入 index port 的解鎖碼
+ */
 enum { OPEN_ALREADY, KEY_87, KEY_ITE, KEY_55, KEY_A5 };
 
 
@@ -119,7 +132,10 @@ static const Chip chips[] = {
 };
 
 
-/* Usual meaning of the logical devices. The data sheet knows better. */
+/*
+ * Usual meaning of the logical devices. The data sheet knows better.
+ * logical device 的一般用途。實際仍以規格書為準。
+ */
 typedef struct {
 
     uint8_t     family, ldn;
@@ -153,10 +169,13 @@ static const Device devices[] = {
 
 static int bar;
 static enum { LIST, PAIR, SUPERIO, WATCHDOG } showing;
-static int port_input;              /* see hex_address() */
+static int port_input;              /* see hex_address() / 請見 hex_address() */
 static uint64_t any_port = 0x295;
 
-/* What is shown */
+/*
+ * What is shown
+ * 目前顯示的內容
+ */
 static uint16_t port;
 static int family, key, ldn;
 static uint16_t chip_id;
@@ -166,6 +185,7 @@ static int stale;
 
 /*
  * Access. Failures are not told apart from a chip that is not there.
+ * 存取。無法區分是存取失敗，還是晶片不存在。
  */
 static uint8_t read_reg( int reg ) {
 
@@ -177,6 +197,12 @@ static uint8_t read_reg( int reg ) {
 }
 
 
+/*
+ * Writes one register: its number to the index port, the value to the data
+ * port.
+ *
+ * 寫入一個暫存器：編號寫入 index port，數值寫入 data port。
+ */
 static void write_reg( int reg, uint8_t value ) {
 
     hal_io_write( port, reg, 1 );
@@ -184,6 +210,10 @@ static void write_reg( int reg, uint8_t value ) {
 }
 
 
+/*
+ * Writes a key, after which the chip lets its registers be accessed.
+ * 寫入解鎖碼，之後晶片才允許存取其暫存器。
+ */
 static void open_chip( int with ) {
 
     static const uint8_t keys[][ 4 ] = {
@@ -196,11 +226,19 @@ static void open_chip( int with ) {
     for( i = 0 ; i < n ; i++ ) {
 
         // ITE chips tell the two addresses apart by the last byte
+        // ITE 晶片以最後一個位元組區分兩個位址
         hal_io_write( port, ((i == 3) && (port != 0x2e)) ? 0xaa : keys[ with ][ i ], 1 );
     }
 }
 
 
+/*
+ * Closes the chip again. ITE has a register bit for it, the others a key. One
+ * that was open before stays open.
+ *
+ * 重新關閉晶片的設定模式。ITE 使用暫存器位元，其他廠牌使用特定數值。原本就開
+ * 啟的則維持開啟。
+ */
 static void close_chip( int with ) {
 
     if( with == OPEN_ALREADY ) {
@@ -216,7 +254,10 @@ static void close_chip( int with ) {
 }
 
 
-/* The number at 20h and 21h, or 0 */
+/*
+ * The number at 20h and 21h, or 0
+ * 20h 與 21h 的識別碼，沒有則為 0
+ */
 static uint16_t read_id( void ) {
 
     uint8_t high = read_reg( REG_ID ), low = read_reg( REG_ID + 1 );
@@ -225,6 +266,10 @@ static uint16_t read_id( void ) {
 }
 
 
+/*
+ * The ITE family of a number: Super I/O, embedded controller, or none.
+ * 依識別碼判斷 ITE 晶片類型：Super I/O、嵌入式控制器，或都不是。
+ */
 static int is_ite( uint16_t id ) {
 
     switch( id >> 8 ) {
@@ -240,7 +285,10 @@ static int is_ite( uint16_t id ) {
 }
 
 
-/* Nonzero if there is a chip. Sets family, key and chip_id. */
+/*
+ * Nonzero if there is a chip. Sets family, key and chip_id.
+ * 有晶片時傳回非零，並設定 family、key 與 chip_id。
+ */
 static int try_key( int with ) {
 
     int i;
@@ -254,6 +302,7 @@ static int try_key( int with ) {
 
         case OPEN_ALREADY:
             // These always answer. Other chips may have been left open by the firmware.
+            // 這些晶片一律會回應。其他晶片則可能是韌體沒有關閉設定模式。
             if( chip_id ) {
 
                 family = is_ite( chip_id );
@@ -261,9 +310,13 @@ static int try_key( int with ) {
             }
             break;
 
+        // Fintek and ITE chips take this key too, so look at the vendor number and the chip ID
+        // Fintek 與 ITE 的晶片也接受這個解鎖碼，所以再檢查廠商編號與晶片識別碼
         case KEY_87:
             if( chip_id ) {
 
+                // Fintek uses the same key, but has the vendor number 1934h
+                // Fintek 使用相同的解鎖碼，但有廠商編號 1934h 可供辨識
                 family = ((read_reg( REG_VENDOR ) == 0x19) && (read_reg( REG_VENDOR + 1 ) == 0x34)) ? FINTEK
                        : is_ite( chip_id ) ? is_ite( chip_id ) : NUVOTON;
             }
@@ -279,6 +332,7 @@ static int try_key( int with ) {
 
         case KEY_A5:
             // They have no number. The scratch registers at 20h are zero at first.
+            // 它們沒有識別碼。20h 起的 scratch 暫存器初始值為 0。
             for( i = 0x20 ; i < 0x30 ; i++ ) {
 
                 if( read_reg( i ) != 0xff ) {
@@ -294,6 +348,10 @@ static int try_key( int with ) {
 }
 
 
+/*
+ * What the chip on the screen is, as far as it is known.
+ * 畫面上晶片的名稱，以目前所知為限。
+ */
 static const char *chip_name( void ) {
 
     unsigned int i;
@@ -320,6 +378,13 @@ static const char *chip_name( void ) {
 }
 
 
+/*
+ * Tries the keys one after the other, first without any, as that changes
+ * nothing. Shows the chip if one answers.
+ *
+ * 逐一嘗試各種解鎖碼，先從不需要解鎖的開始，因為那不會改變任何狀態。有晶片回
+ * 應時就顯示它。
+ */
 static void find_superio( uint16_t at ) {
 
     static const uint8_t order[] = { OPEN_ALREADY, KEY_87, KEY_ITE, KEY_55, KEY_A5 };
@@ -338,6 +403,7 @@ static void find_superio( uint16_t at ) {
     if( family == NOTHING ) {
 
         // Not if the system did not let us look
+        // 若是系統不允許存取，就不能說沒有晶片
         const char *why = hal_notice();
 
         dfdk_message( why ? why : "No Super I/O chip answers there" );
@@ -367,6 +433,9 @@ static void find_superio( uint16_t at ) {
 /*
  * All 256 registers, for one logical device of a Super I/O chip or without one
  * (device < 0). The chip is only open during this, and its state is put back.
+ *
+ * 讀取全部 256 個暫存器：Super I/O 晶片的某個 logical device，或不含 device（
+ * device < 0）。只有在此期間晶片才處於開啟狀態，事後會還原原本的狀態。
  */
 int index_read_page( uint16_t at, int device, uint8_t *buf ) {
 
@@ -377,6 +446,9 @@ int index_read_page( uint16_t at, int device, uint8_t *buf ) {
     if( device >= 0 ) {
 
         open_chip( key );
+        // The chosen logical device is shared with the firmware and drivers: put it back
+        // afterwards
+        // 選取的 logical device 由韌體與驅動程式共用，因此事後必須還原
         before = read_reg( REG_LDN );
         write_reg( REG_LDN, device );
     }
@@ -403,6 +475,12 @@ int index_read_page( uint16_t at, int device, uint8_t *buf ) {
 }
 
 
+/*
+ * Writes one register that was changed on the screen, and leaves the chip as
+ * it was.
+ *
+ * 寫入畫面上修改的一個暫存器，並讓晶片維持原本的狀態。
+ */
 static void write_one( int reg, uint8_t value ) {
 
     uint8_t before;
@@ -426,6 +504,7 @@ static void write_one( int reg, uint8_t value ) {
     if( reg == REG_LDN ) {
 
         // It would be put back at once
+        // 會立刻被還原，所以改為切換顯示的 device
         ldn = value;
         return;
     }
@@ -439,6 +518,10 @@ static void write_one( int reg, uint8_t value ) {
 }
 
 
+/*
+ * Names such as 2E_LD0B.SIO, or 0295.IDX for a plain pair of ports.
+ * 檔名例如 2E_LD0B.SIO；一般的 index/data port 則為 0295.IDX。
+ */
 void index_file_name( const SnapRegion *r, char *name ) {
 
     if( r->dev < 0 ) {
@@ -452,6 +535,12 @@ void index_file_name( const SnapRegion *r, char *name ) {
 
 /*
  * Screens
+ * 畫面
+ */
+
+/*
+ * Called when the screen is chosen with K.
+ * 按 K 選擇此畫面時呼叫。
  */
 void chip_enter( void ) {
 
@@ -460,6 +549,12 @@ void chip_enter( void ) {
 }
 
 
+/*
+ * Called before another screen is chosen: drops a port that was not
+ * confirmed.
+ *
+ * 切換到其他畫面之前呼叫：捨棄尚未確認的埠位址。
+ */
 void chip_leave( void ) {
 
     if( port_input ) {
@@ -469,6 +564,10 @@ void chip_leave( void ) {
 }
 
 
+/*
+ * The 256 registers of a chip, with the hex editor.
+ * 以十六進位編輯器顯示晶片的 256 個暫存器。
+ */
 static void registers_screen( int in ) {
 
     static uint8_t now[ HAL_PAGE_SIZE ];
@@ -495,6 +594,7 @@ static void registers_screen( int in ) {
     }
 
     // Not more often, as other programs may use the same ports
+    // 不要更頻繁，因為其他程式可能使用相同的埠
     sys_time( &hour, &min, &sec );
     if( stale || (sec != last_sec) ) {
 
@@ -527,6 +627,7 @@ static void registers_screen( int in ) {
     }
 
     // The registers that are the same in all of them
+    // 所有晶片都相同的標準暫存器
     col = tui_text( 6, 56, CYAN_BLUE, "Device (LDN): " );
     tui_hex( 6, col, CYAN_BLUE, ldn, 2 );
     tui_text( 7, 56, CYAN_BLUE, name );
@@ -546,6 +647,12 @@ static void registers_screen( int in ) {
 }
 
 
+/*
+ * The first screen under K, where the chip is chosen. Nothing is accessed
+ * before Enter.
+ *
+ * K 之下的第一個畫面，用來選擇晶片。按 Enter 之前不會存取任何硬體。
+ */
 static void list_screen( int in ) {
 
     int i, col, attr;
@@ -618,6 +725,10 @@ static void list_screen( int in ) {
 }
 
 
+/*
+ * Draws one frame of whatever is open. Esc goes back to the list.
+ * 繪製目前開啟的內容。按 Esc 回到清單。
+ */
 void chip_screen( int in ) {
 
     if( (showing != LIST) && (in == HKEY_ESC) && !hex_edit.input ) {

@@ -19,6 +19,9 @@
 /*
  * / finds text in the lists, and bytes or text on the other screens. An empty
  * input goes on with what was looked for before.
+ *
+ * / 在清單中搜尋文字，在其他畫面搜尋位元組或文字。直接按 Enter 會繼續搜尋上次
+ * 的內容。
  */
 #include "hal.h"
 #include "dfdk.h"
@@ -31,17 +34,24 @@ static int asking;
 static char typed[ MAX_LEN + 1 ];
 static int count;
 
-static char wanted[ MAX_LEN + 1 ];      /* what was confirmed          */
-static const char *words;               /* the same without the quote  */
+static char wanted[ MAX_LEN + 1 ];      /* what was confirmed / 已確認的搜尋內容 */
+static const char *words;               /* the same without the quote / 相同內容，但去掉引號 */
 
 
+/*
+ * A letter in lower case, anything else as it is.
+ * 將字母轉為小寫，其他字元維持不變。
+ */
 static char lower( char ch ) {
 
     return ((ch >= 'A') && (ch <= 'Z')) ? ch + 'a' - 'A' : ch;
 }
 
 
-/* Whether the text has what is looked for in it, in any case */
+/*
+ * Whether the text has what is looked for in it, in any case
+ * 判斷文字中是否包含搜尋內容，不分大小寫
+ */
 int find_in( const char *text ) {
 
     int i;
@@ -61,7 +71,10 @@ int find_in( const char *text ) {
 }
 
 
-/* Pairs of hex digits. Returns the number of bytes, 0 if it is something else. */
+/*
+ * Pairs of hex digits. Returns the number of bytes, 0 if it is something else.
+ * 成對的十六進位數字。傳回位元組數，若不是這種格式則傳回 0。
+ */
 static int parse_hex( const char *text, uint8_t *bytes ) {
 
     int digits = 0, value;
@@ -85,6 +98,10 @@ static int parse_hex( const char *text, uint8_t *bytes ) {
 }
 
 
+/*
+ * Looks for what was entered, in the way that fits the current screen.
+ * 依目前畫面適合的方式，搜尋輸入的內容。
+ */
 static void find( void ) {
 
     uint8_t bytes[ MAX_LEN ];
@@ -138,13 +155,20 @@ static void find( void ) {
 }
 
 
+/*
+ * Whether the input line is open.
+ * 搜尋輸入列是否開啟中。
+ */
 int find_asking( void ) {
 
     return asking;
 }
 
 
-/* While find_asking() all keys go here */
+/*
+ * While find_asking() all keys go here
+ * find_asking() 為真時，所有按鍵都交到這裡
+ */
 void find_answer( int key ) {
 
     if( key == HKEY_ENTER ) {
@@ -168,6 +192,10 @@ void find_answer( int key ) {
 }
 
 
+/*
+ * Opens the input line on the key /, if the screen can be searched.
+ * 按下 / 時開啟輸入列（畫面必須支援搜尋）。
+ */
 void find_key( int key ) {
 
     if( (key == '/') && (snap_space() != SNAP_NONE) ) {
@@ -179,6 +207,10 @@ void find_key( int key ) {
 }
 
 
+/*
+ * Draws the input line. After everything else, as it lies above it.
+ * 繪製輸入列。因為它覆蓋在其他內容上，所以最後才繪製。
+ */
 void find_draw( void ) {
 
     int col, space = snap_space();

@@ -19,16 +19,22 @@
 /*
  * Entry point for Multiboot 1 and 2 loaders such as GRUB. They leave the CPU
  * in 32-bit protected mode with flat segments, paging and interrupts off.
+ *
+ * 供 GRUB 等 Multiboot 1 與 2 載入程式使用的進入點。此時 CPU 處於 32 位元保護
+ * 模式，使用平坦記憶體區段，分頁與中斷皆已關閉。
  */
 #define MB1_MAGIC       0x1badb002
-#define MB1_FLAGS       0x00000001      /* modules on page boundaries */
+#define MB1_FLAGS       0x00000001      /* modules on page boundaries / 模組對齊分頁邊界 */
 #define MB2_MAGIC       0xe85250d6
 
 #define STACK_SIZE      0x4000
 
     .section .multiboot, "a"
 
-    /* No video request: both versions then stay in EGA text mode */
+    /*
+     * No video request: both versions then stay in EGA text mode
+     * 不要求視訊模式：兩個版本都會維持在 EGA 文字模式
+     */
     .align 4
     .long   MB1_MAGIC
     .long   MB1_FLAGS
@@ -41,16 +47,16 @@ mb2:
     .long   mb2_end - mb2
     .long   -(MB2_MAGIC + (mb2_end - mb2))
 
-    .short  4, 0                        /* console flags */
+    .short  4, 0                        /* console flags / 主控台旗標 */
     .long   12
-    .long   3                           /* needs a console, text is fine */
+    .long   3                           /* needs a console, text is fine / 需要主控台，文字模式即可 */
 
     .align 8
-    .short  6, 0                        /* modules on page boundaries */
+    .short  6, 0                        /* modules on page boundaries / 模組對齊分頁邊界 */
     .long   8
 
     .align 8
-    .short  0, 0                        /* end */
+    .short  0, 0                        /* end / 結束 */
     .long   8
 mb2_end:
 
@@ -62,10 +68,19 @@ _start:
     cld
     movl    $stack_top, %esp
 
-    /* The loader's GDT may be gone */
+    /*
+     * The loader's GDT may be gone
+     * 載入程式的 GDT 可能已不存在
+     */
     lgdt    gdt_ptr
     ljmp    $0x08, $1f
 1:
+    /*
+     * Selector 08h is flat code, 10h flat data. EAX and EBX still hold what
+     * the loader passed.
+     * Selector 08h 為平坦程式碼區段，10h 為平坦資料區段。EAX 與 EBX 仍保有載
+     * 入程式傳入的值。
+     */
     movw    $0x10, %cx
     movw    %cx, %ds
     movw    %cx, %es
@@ -73,7 +88,10 @@ _start:
     movw    %cx, %gs
     movw    %cx, %ss
 
-    /* Only NMI has a handler. It could not be masked otherwise. */
+    /*
+     * Only NMI has a handler. It could not be masked otherwise.
+     * 只有 NMI 有處理程式，因為無法以其他方式遮罩。
+     */
     movl    $nmi, %ecx
     movw    %cx, idt + 2 * 8
     movw    $0x08, idt + 2 * 8 + 2
@@ -82,14 +100,22 @@ _start:
     movw    %cx, idt + 2 * 8 + 6
     lidt    idt_ptr
 
+    /*
+     * Clear all flags, interrupts stay off
+     * 清除所有旗標，中斷維持關閉
+     */
     pushl   $0
     popfl
 
-    pushl   $0                          /* keeps the stack aligned */
+    pushl   $0                          /* keeps the stack aligned / 維持堆疊對齊 */
     pushl   $0
+    /*
+     * The arguments of multiboot_main( magic, info ), last one first
+     * multiboot_main( magic, info ) 的參數，由最後一個開始推入
+     */
     pushl   %ebx
     pushl   %eax
-    call    multiboot_main              /* does not return */
+    call    multiboot_main              /* does not return / 不會返回 */
 1:
     hlt
     jmp     1b

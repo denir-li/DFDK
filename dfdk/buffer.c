@@ -18,6 +18,7 @@
  */
 /*
  * Shows data that was read as a whole, such as a UEFI variable. Read only.
+ * 顯示一次整個讀入的資料，例如 UEFI 變數。唯讀。
  */
 #include "hal.h"
 #include "dfdk.h"
@@ -30,7 +31,10 @@ static int id, page;
 static const char *title, *file;
 
 
-/* After buf_data was filled. The texts have to stay where they are. */
+/*
+ * After buf_data was filled. The texts have to stay where they are.
+ * 在 buf_data 填好之後呼叫。傳入的字串必須持續有效。
+ */
 void buf_open( int new_id, uint32_t len, const char *new_title, const char *file_name ) {
 
     id = new_id;
@@ -42,12 +46,22 @@ void buf_open( int new_id, uint32_t len, const char *new_title, const char *file
 }
 
 
+/*
+ * The name for saving the contents. name needs 13 characters, as for all
+ * saved files.
+ *
+ * 存檔用的檔名。name 需要 13 個字元的空間，所有存檔皆同。
+ */
 void buf_file_name( char *name ) {
 
     text_add( name, file );
 }
 
 
+/*
+ * Describes all of the contents, for saving and comparing.
+ * 描述整份內容的範圍，供存檔與比較使用。
+ */
 void buf_region( SnapRegion *r ) {
 
     r->space = SNAP_BUFFER;
@@ -59,6 +73,10 @@ void buf_region( SnapRegion *r ) {
 }
 
 
+/*
+ * 256 bytes at an offset. Beyond the end they are FF.
+ * 取出某個偏移起的 256 位元組。超出結尾的部分為 FF。
+ */
 void buf_read( uint32_t off, uint8_t *to ) {
 
     int i;
@@ -70,19 +88,30 @@ void buf_read( uint32_t off, uint8_t *to ) {
 }
 
 
+/*
+ * Offset of the cursor.
+ * 游標所在的偏移。
+ */
 uint32_t buf_offset( void ) {
 
     return page * HAL_PAGE_SIZE + hex_cursor();
 }
 
 
+/*
+ * Moves to the page with this offset.
+ * 移動到包含此偏移的頁。
+ */
 void buf_goto( uint32_t off ) {
 
     page = off / HAL_PAGE_SIZE;
 }
 
 
-/* Returns nonzero if Esc was pressed, to go back to the list */
+/*
+ * Returns nonzero if Esc was pressed, to go back to the list
+ * 按下 Esc 時傳回非零，表示要回到清單
+ */
 int buf_screen( int key ) {
 
     uint8_t now[ HAL_PAGE_SIZE ];
@@ -134,6 +163,7 @@ int buf_screen( int key ) {
     hex_ascii( now );
 
     // Nothing behind the end
+    // 結尾之後不顯示任何內容
     for( i = 0 ; i < HAL_PAGE_SIZE ; i++ ) {
 
         if( (uint32_t)(page * HAL_PAGE_SIZE + i) >= length ) {

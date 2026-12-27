@@ -22,7 +22,10 @@ SECTIONS
 {
     . = 1M;
 
-    /* Has to be within the first 8KB of the file */
+    /*
+     * Has to be within the first 8KB of the file
+     * 必須位於檔案的前 8KB 之內
+     */
     .multiboot  : { KEEP( *(.multiboot) ) }
     .text       : { *(.text .text.*) }
     .rodata     : { *(.rodata .rodata.*) }

@@ -18,6 +18,8 @@
 /*
  * Text that explains registers, made again every second. PCI devices and the
  * TCO watchdog use it.
+ *
+ * 說明暫存器內容的文字，每秒重新產生。供 PCI 裝置與 TCO 看門狗使用。
  */
 #include "hal.h"
 #include "dfdk.h"
@@ -25,14 +27,14 @@
 
 #define ROWS        20
 #define WIDTH       79
-#define TAB         2           /* narrow, so that fewer lines have to be split */
+#define TAB         2           /* narrow, so that fewer lines have to be split / 縮排較窄，減少需要折行的情況 */
 #define FURTHER     4
 #define MAX_LINES   4096
 
 
 typedef struct {
 
-    uint16_t    start;          /* in the text */
+    uint16_t    start;          /* in the text / 在文字中的位置 */
     uint8_t     len;
     uint8_t     col;
 
@@ -43,10 +45,14 @@ static int count, top, bar;
 
 static const char *text = "";
 static uint32_t text_len;
-static int stale;               /* read it now */
-static const char *other_name;  /* file, if it is not a PCI device */
+static int stale;               /* read it now / 立即重新讀取 */
+static const char *other_name;  /* file, if it is not a PCI device / 不是 PCI 裝置時的檔名 */
 
 
+/*
+ * Called when a text is opened: begins at the top and reads at once.
+ * 開啟文字畫面時呼叫：回到頂端並立即讀取。
+ */
 void text_enter( void ) {
 
     top = bar = 0;
@@ -54,6 +60,10 @@ void text_enter( void ) {
 }
 
 
+/*
+ * The name for saving, such as 01_00_0.TXT.
+ * 存檔用的檔名，例如 01_00_0.TXT。
+ */
 void text_file_name( const SnapRegion *r, char *name ) {
 
     if( r->bus < 0 ) {
@@ -71,7 +81,10 @@ void text_file_name( const SnapRegion *r, char *name ) {
 }
 
 
-/* 256 bytes for saving */
+/*
+ * 256 bytes for saving
+ * 取出 256 位元組供存檔使用
+ */
 void text_read( uint32_t off, uint8_t *to ) {
 
     int i;
@@ -83,7 +96,10 @@ void text_read( uint32_t off, uint8_t *to ) {
 }
 
 
-/* Long lines go on in the next one, a bit more to the right */
+/*
+ * Long lines go on in the next one, a bit more to the right
+ * 過長的行會折到下一行，並稍微右移
+ */
 static void split_lines( void ) {
 
     uint32_t at = 0, end, cut;
@@ -104,6 +120,8 @@ static void split_lines( void ) {
             cut = end;
             if( (cut - at) > (uint32_t)room ) {
 
+                // Split at the last space that fits, or in the middle of a word if there is none
+                // 在放得下的最後一個空白處折行；沒有空白時直接從字中切開
                 for( cut = at + room ; (cut > at) && (text[ cut ] != ' ') ; cut-- );
                 if( cut == at ) {
 
@@ -114,6 +132,8 @@ static void split_lines( void ) {
             lines[ count ].start = at;
             lines[ count ].len = cut - at;
             lines[ count ].col = col;
+            // Only the first continuation line moves to the right, the others stay below it
+            // 只有第一個接續行會右移，之後的接續行與它對齊
             if( cut == end ) {
 
                 col = 0;
@@ -133,7 +153,10 @@ static void split_lines( void ) {
 }
 
 
-/* One line for the screen. A tab within it, after a name, becomes a space. */
+/*
+ * One line for the screen. A tab within it, after a name, becomes a space.
+ * 畫面上的一行。行內名稱後的 tab 以空白代替。
+ */
 static const char *line_text( const Line *l ) {
 
     static char line[ WIDTH + 1 ];
@@ -148,6 +171,12 @@ static const char *line_text( const Line *l ) {
 }
 
 
+/*
+ * Finds the next line with what was entered, and goes on from the top at the
+ * end.
+ *
+ * 尋找下一個符合的行，到結尾後從頭繼續。
+ */
 int text_find( void ) {
 
     int i, at;
@@ -166,7 +195,10 @@ int text_find( void ) {
 }
 
 
-/* Tabs are spaces here, so what begins with one tab is in column TAB */
+/*
+ * Tabs are spaces here, so what begins with one tab is in column TAB
+ * 此處 tab 已轉為空白，所以以一個 tab 開頭的行位於第 TAB 欄
+ */
 static int is_capability( const Line *l ) {
 
     return (l->col == TAB) && same_bytes( text + l->start, "Capabilities", (l->len < 12) ? l->len : 12 );
@@ -176,6 +208,8 @@ static int is_capability( const Line *l ) {
 /*
  * Nonzero if the text has to be made now, then text_set() has to follow. It
  * has to stay where it is.
+ *
+ * 需要立即產生文字時傳回非零，之後必須呼叫 text_set()。文字必須持續存在。
  */
 int text_due( void ) {
 
@@ -194,6 +228,10 @@ int text_due( void ) {
 }
 
 
+/*
+ * Takes a new text and splits it into lines for the screen.
+ * 接收新的文字，並切割成畫面上的行。
+ */
 void text_set( const char *new_text ) {
 
     text = new_text;
@@ -202,7 +240,10 @@ void text_set( const char *new_text ) {
 }
 
 
-/* hint: keys, for the status line */
+/*
+ * hint: keys, for the status line
+ * hint：顯示在狀態列的按鍵提示
+ */
 void text_show( int key, const char *hint ) {
 
     const Line *l;
@@ -225,7 +266,15 @@ void text_show( int key, const char *hint ) {
 }
 
 
-/* A PCI device */
+/*
+ * A PCI device
+ * PCI 裝置
+ */
+
+/*
+ * Reads the device once a second, decodes it and draws one frame.
+ * 每秒讀取裝置一次並解析，然後繪製一次畫面。
+ */
 int text_screen( int bus, int dev, int fun, int len, int key ) {
 
     static uint8_t config[ 4096 ];
@@ -250,7 +299,10 @@ int text_screen( int bus, int dev, int fun, int len, int key ) {
 }
 
 
-/* Any other text. The name is for saving it. */
+/*
+ * Any other text. The name is for saving it.
+ * 其他文字。file 為存檔時的檔名。
+ */
 void text_other( int key, const char *hint, const char *file ) {
 
     other_name = file;

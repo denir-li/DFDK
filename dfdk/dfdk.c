@@ -16,6 +16,14 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * The main loop. Each round reads one key, lets the current screen handle it
+ * and draw itself, and sends the difference to the console. All platforms
+ * share this code.
+ *
+ * 主迴圈。每一輪讀取一個按鍵，交由目前的畫面處理並重繪，再把有變動的部分送到
+ * 主控台。所有平台共用這份程式碼。
+ */
 #include "hal.h"
 #include "dfdk.h"
 
@@ -35,6 +43,10 @@ enum {
 };
 
 
+/*
+ * The background of every screen: title, blue area, menu line.
+ * 每個畫面共同的背景：標題列、藍色區域、選單列。
+ */
 static void base_screen( void ) {
 
     tui_clear( 0, 0, 1, 80, WHITE_RED );
@@ -50,6 +62,10 @@ static void base_screen( void ) {
 }
 
 
+/*
+ * The time at the end of the menu line.
+ * 選單列尾端的時間。
+ */
 static void clock( void ) {
 
     int hour, min, sec, col;
@@ -63,6 +79,10 @@ static void clock( void ) {
 }
 
 
+/*
+ * The help screen, key H.
+ * 說明畫面，按 H 顯示。
+ */
 static void help_screen( void ) {
 
     static const char *const lines[] = {
@@ -101,13 +121,20 @@ static void help_screen( void ) {
 static const char *message;
 
 
+/*
+ * Shows a message above the status line until the next key.
+ * 在狀態列上方顯示訊息，直到按下一個按鍵。
+ */
 void dfdk_message( const char *text ) {
 
     message = text;
 }
 
 
-/* What was typed but not confirmed does not stay */
+/*
+ * What was typed but not confirmed does not stay
+ * 已輸入但尚未確認的內容不保留
+ */
 static void leave( void ) {
 
     mem_leave();
@@ -116,6 +143,14 @@ static void leave( void ) {
 }
 
 
+/*
+ * The whole program between opening and closing the platform. pciids is the
+ * path of the name database, maxbus the highest bus number to scan. Nonzero
+ * if the hardware access failed.
+ *
+ * 平台開啟與關閉之間的整個程式。pciids 為名稱資料庫的路徑，maxbus 為要掃描的
+ * 最大匯流排編號。硬體存取失敗時傳回非零。
+ */
 int dfdk_run( const char *pciids, int maxbus ) {
 
     int key, failed, func = PCI_FUNC;
@@ -142,8 +177,11 @@ int dfdk_run( const char *pciids, int maxbus ) {
         //
         // Major function switch key binding
         //
+        // 切換主要功能的按鍵
         if( snap_asking() ) {
 
+            // A question is open, so all keys belong to it
+            // 正在等待回答問題，所有按鍵都交給它處理
             snap_answer( key );
             key = HKEY_NONE;
         }
@@ -200,6 +238,7 @@ int dfdk_run( const char *pciids, int maxbus ) {
                 table_enter();
 
                 // Looking for them may have touched what is not readable
+                // 尋找表格的過程可能碰到無法讀取的位址，捨棄該訊息
                 hal_notice();
                 break;
 
@@ -241,6 +280,7 @@ int dfdk_run( const char *pciids, int maxbus ) {
         }
 
         // A value typed for one space must not end up in another
+        // 為某個空間輸入的值，絕不能寫到另一個空間
         hex_edit.input = 0;
         key = HKEY_NONE;
 
@@ -248,6 +288,8 @@ draw:
         base_screen();
         clock();
 
+        // The screen tells below what S, X and / work on
+        // 接下來由畫面告知 S、X 與 / 要作用的範圍
         snap_view( SNAP_NONE, 0, 0, 0, 0, 0 );
 
         switch( func ) {
@@ -279,6 +321,7 @@ draw:
         find_key( key );
 
         // Stays until the next key
+        // 保留到下一次按鍵為止
         text = hal_notice();
         if( text && !message ) {
 

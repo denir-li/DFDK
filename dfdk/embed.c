@@ -19,6 +19,9 @@
 /*
  * make EMBED=1: pci.ids inside the program, for when there is no file.
  * To be compiled in the directory of pci.ids.
+ *
+ * make EMBED=1：將 pci.ids 內建在程式中，供沒有檔案時使用。
+ * 必須在 pci.ids 所在的目錄編譯。
  */
 #define STRING( x )     STRING2( x )
 #define STRING2( x )    #x

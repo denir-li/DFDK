@@ -20,6 +20,9 @@
  * MSRs for platforms without an OS. An access to one that does not exist is a
  * general protection fault. It is caught with an interrupt table of our own,
  * which is only in use during the access.
+ *
+ * 供沒有作業系統的平台使用的 MSR 存取。存取不存在的 MSR 會造成 general
+ * protection fault，因此以自己的中斷表攔截，且只在存取期間使用。
  */
 #include <cpuid.h>
 
@@ -56,7 +59,10 @@ static Gate gates[ 256 ] __attribute__(( aligned( 16 ) ));
 static TablePtr ours = { sizeof( gates ) - 1, 0 }, theirs;
 
 
-/* Goes on at the address in ESI/RSI, with EDI set */
+/*
+ * Goes on at the address in ESI/RSI, with EDI set
+ * 從 ESI/RSI 指定的位址繼續執行，並設定 EDI
+ */
 void x86_msr_fault( void );
 
 __asm__( ".text\n"
@@ -76,6 +82,12 @@ __asm__( ".text\n"
 );
 
 
+/*
+ * Reads or writes one MSR on this CPU. Nonzero if it does not exist or
+ * refuses the value.
+ *
+ * 在此 CPU 上讀取或寫入一個 MSR。不存在或拒絕該值時傳回非零。
+ */
 int x86_msr( int write, uint32_t idx, uint64_t *value ) {
 
     unsigned int eax, ebx, ecx, edx;
@@ -90,6 +102,7 @@ int x86_msr( int write, uint32_t idx, uint64_t *value ) {
     }
 
     // A shadow stack would not let the handler change its return address
+    // shadow stack 不允許處理程式修改返回位址
     __asm__ __volatile__( "mov %%cr4, %0" : "=r"( cr4 ) );
     if( cr4 & CR4_CET ) {
 
@@ -97,12 +110,15 @@ int x86_msr( int write, uint32_t idx, uint64_t *value ) {
     }
 
     // Keep what is there for the other vectors, NMI above all
+    // 保留其他向量既有的處理程式，尤其是 NMI
     __asm__ __volatile__( "sidt %0" : "=m"( theirs ) );
     for( i = 0 ; (i < 256) && (((i + 1) * sizeof( Gate )) <= ((size_t)theirs.limit + 1)) ; i++ ) {
 
         gates[ i ] = ((const volatile Gate *)theirs.base)[ i ];
     }
 
+    // Only the general protection fault goes to our own handler
+    // 只有 general protection fault 交給我們自己的處理程式
     __asm__ __volatile__( "mov %%cs, %0" : "=r"( cs ) );
     gates[ VECTOR_GP ].offset_low = handler;
     gates[ VECTOR_GP ].offset_mid = handler >> 16;
@@ -114,6 +130,10 @@ int x86_msr( int write, uint32_t idx, uint64_t *value ) {
 #endif
     ours.base = (uintptr_t)gates;
 
+    // With interrupts off: our table, the access, their table again. ESI/RSI holds label 2,
+    // where the handler continues after a fault.
+    // 在關閉中斷的狀態下：換上我們的中斷表、存取 MSR、再換回原本的表。ESI/RSI 存放標籤 2 的位
+    // 址，發生例外時處理程式會由該處繼續執行。
     __asm__ __volatile__(
 #ifdef __x86_64__
         "pushfq\n\t"
@@ -152,13 +172,22 @@ int x86_msr( int write, uint32_t idx, uint64_t *value ) {
 }
 
 
+/*
+ * How many CPUs can be chosen for MSRs.
+ * 可供選擇以存取 MSR 的 CPU 數量。
+ */
 int hal_cpu_count( void ) {
 
     // The others are asleep
+    // 其他 CPU 處於休眠狀態
     return 1;
 }
 
 
+/*
+ * Reads one MSR. Nonzero if the CPU or the system refuses it.
+ * 讀取一個 MSR。CPU 或系統拒絕時傳回非零。
+ */
 int hal_msr_read( int cpu, uint32_t idx, uint64_t *value ) {
 
     (void)cpu;
@@ -167,6 +196,10 @@ int hal_msr_read( int cpu, uint32_t idx, uint64_t *value ) {
 }
 
 
+/*
+ * Writes one MSR. Nonzero if the CPU or the system refuses it.
+ * 寫入一個 MSR。CPU 或系統拒絕時傳回非零。
+ */
 int hal_msr_write( int cpu, uint32_t idx, uint64_t value ) {
 
     (void)cpu;

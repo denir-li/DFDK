@@ -17,6 +17,7 @@
  */
 /*
  * A small printf, as there is no libc on all platforms
+ * 精簡版的 printf，因為不是所有平台都有 libc
  */
 #include "hal.h"
 #include "dfdk.h"
@@ -30,9 +31,14 @@ typedef struct {
 } Sink;
 
 
+/*
+ * Adds one character, or drops it if there is no more room.
+ * 加入一個字元，空間不足時捨棄。
+ */
 static void sink_char( Sink *s, char ch ) {
 
     // Always room for the end
+    // 永遠保留結尾字元的空間
     if( (s->len + 1) < s->max ) {
 
         s->to[ s->len++ ] = ch;
@@ -43,6 +49,9 @@ static void sink_char( Sink *s, char ch ) {
 /*
  * %3$c is argument 3. Used for characters and strings only. The arguments
  * before it can be skipped as the text says what they are.
+ *
+ * %3$c 代表第 3 個參數，只用於字元與字串。由格式字串可以得知前面各參數的型別，
+ * 所以能夠跳過。
  */
 static void numbered( Sink *s, const char *all, int wanted, va_list args ) {
 
@@ -80,7 +89,10 @@ static void numbered( Sink *s, const char *all, int wanted, va_list args ) {
 }
 
 
-/* Only what is used: %c %s %d %u %x %g with width, 0, # and the sizes h, l, ll */
+/*
+ * Only what is used: %c %s %d %u %x %g with width, 0, # and the sizes h, l, ll
+ * 只支援有用到的部分：%c %s %d %u %x %g，可搭配寬度、0、#，以及 h、l、ll 長度
+ */
 static void format( Sink *s, const char *f, va_list args ) {
 
     char digits[ 24 ], pad;
@@ -162,6 +174,7 @@ static void format( Sink *s, const char *f, va_list args ) {
             case 'g': {
 
                 // Small and positive, with up to three decimals
+                // 只處理小的正數，最多三位小數
                 uint32_t thousandths = (uint32_t)(va_arg( args, double ) * 1000 + 0.5);
                 int divisor = 100;
 
@@ -204,6 +217,7 @@ static void format( Sink *s, const char *f, va_list args ) {
 
             case 'x':
                 base = 16;
+                /* 接續執行下一個 case */
                 /* fall through */
 
             case 'u':
@@ -228,6 +242,7 @@ static void format( Sink *s, const char *f, va_list args ) {
             else {
 
                 // 64-bit division by hand, a 32-bit program without libgcc has none
+                // 自行計算 64 位元除法，因為沒有 libgcc 的 32 位元程式無法直接使用
                 uint32_t rest = 0;
                 int bit;
 
@@ -278,6 +293,9 @@ static void format( Sink *s, const char *f, va_list args ) {
 /*
  * Adds to the text at to[ len ], at most up to max with the 0 at the end.
  * Returns the new length.
+ *
+ * 將文字接在 to[ len ] 之後，連同結尾的 0 最多到 max。
+ * 傳回新的長度。
  */
 uint32_t text_format( char *to, uint32_t len, uint32_t max, const char *f, va_list args ) {
 
@@ -289,7 +307,10 @@ uint32_t text_format( char *to, uint32_t len, uint32_t max, const char *f, va_li
 }
 
 
-/* Returns the length */
+/*
+ * Returns the length
+ * 傳回長度
+ */
 int print_to( char *to, uint32_t max, const char *f, ... ) {
 
     uint32_t len;

@@ -20,6 +20,9 @@
  * Windows, including Windows PE. dfdd.sys is loaded while this program runs,
  * unless it is loaded already. It is next to the program, or inside it, where
  * the option -p puts it.
+ *
+ * Windows，包括 Windows PE。程式執行期間會載入 dfdd.sys，除非已經載入。它位於
+ * 程式旁邊，或由 -p 選項放入程式之中。
  */
 #include <windows.h>
 #include <winioctl.h>
@@ -34,18 +37,26 @@
 
 
 static HANDLE dfdd = INVALID_HANDLE_VALUE;
-static SC_HANDLE service;                   /* if this process loaded the driver */
-static wchar_t unpacked[ MAX_PATH + 16 ];   /* driver file to be deleted again */
+static SC_HANDLE service;                   /* if this process loaded the driver / 是否由此程序載入驅動程式 */
+static wchar_t unpacked[ MAX_PATH + 16 ];   /* driver file to be deleted again / 事後需要刪除的驅動程式檔案 */
 static const char *error = "";
 static const char *notice;
 
 
+/*
+ * Why the program had to end.
+ * 程式必須結束的原因。
+ */
 const char *hal_error( void ) {
 
     return error;
 }
 
 
+/*
+ * Why something was refused, once. See hal.h.
+ * 某項存取被拒絕的原因，只傳回一次。請見 hal.h。
+ */
 const char *hal_notice( void ) {
 
     const char *text = notice;
@@ -55,7 +66,10 @@ const char *hal_notice( void ) {
 }
 
 
-/* The first one of a screen update is shown */
+/*
+ * The first one of a screen update is shown
+ * 每次畫面更新只顯示第一則
+ */
 static void set_notice( const char *text ) {
 
     if( !notice ) {
@@ -67,11 +81,16 @@ static void set_notice( const char *text ) {
 
 /*
  * Files that -p has put into the program, as resources
+ * 由 -p 放入程式的檔案，以資源形式存放
  */
 #define RES_DRIVER      "DFDD"
 #define RES_PCIIDS      "PCIIDS"
 
 
+/*
+ * A file inside this program. NULL if it was not put there.
+ * 內含於此程式中的檔案。沒有放入時為 NULL。
+ */
 static const void *packed_file( const char *name, DWORD *len ) {
 
     HRSRC res = FindResourceA( NULL, name, (LPCSTR)RT_RCDATA );
@@ -82,7 +101,10 @@ static const void *packed_file( const char *name, DWORD *len ) {
 }
 
 
-/* path becomes that of a file in the directory of this program */
+/*
+ * path becomes that of a file in the directory of this program
+ * 將 path 改為此程式所在目錄中的檔案
+ */
 static int beside_program( wchar_t *path, const wchar_t *file ) {
 
     wchar_t *name;
@@ -97,6 +119,10 @@ static int beside_program( wchar_t *path, const wchar_t *file ) {
 }
 
 
+/*
+ * Reads a whole file, NULL if that fails.
+ * 讀取整個檔案，失敗時為 NULL。
+ */
 static void *read_file( const wchar_t *path, DWORD *len ) {
 
     HANDLE file = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL );
@@ -122,7 +148,10 @@ static void *read_file( const wchar_t *path, DWORD *len ) {
 }
 
 
-/* Whether a PE file has a signature. Not whether it is a good one. */
+/*
+ * Whether a PE file has a signature. Not whether it is a good one.
+ * 判斷 PE 檔是否有簽章，但不判斷簽章是否有效。
+ */
 static int is_signed( const uint8_t *pe, DWORD len ) {
 
     const IMAGE_DOS_HEADER *dos = (const void *)pe;
@@ -142,7 +171,10 @@ static int is_signed( const uint8_t *pe, DWORD len ) {
 }
 
 
-/* Makes a copy of this program with dfdd.sys and pci.ids inside */
+/*
+ * Makes a copy of this program with dfdd.sys and pci.ids inside
+ * 產生此程式的副本，並內含 dfdd.sys 與 pci.ids
+ */
 static int pack( const char *out ) {
 
     wchar_t self[ MAX_PATH + 16 ], path[ MAX_PATH + 16 ];
@@ -175,6 +207,7 @@ static int pack( const char *out ) {
     }
 
     // A copy from a CD would be read-only
+    // 從光碟複製的檔案會是唯讀
     SetFileAttributesW( path, FILE_ATTRIBUTE_NORMAL );
 
     update = BeginUpdateResourceW( path, FALSE );
@@ -195,6 +228,12 @@ static int pack( const char *out ) {
 
 /*
  * Loading the driver
+ * 載入驅動程式
+ */
+
+/*
+ * Enables a privilege of this process. Nonzero if it does not have it.
+ * 啟用此程序的某項權限。未擁有該權限時傳回非零。
  */
 static int enable_privilege( const char *name ) {
 
@@ -213,6 +252,7 @@ static int enable_privilege( const char *name ) {
         && AdjustTokenPrivileges( token, FALSE, &tp, 0, NULL, NULL ) ) {
 
         // Succeeds even if nothing was enabled
+        // 即使沒有啟用任何權限，也會回報成功
         err = GetLastError();
     }
 
@@ -221,12 +261,20 @@ static int enable_privilege( const char *name ) {
 }
 
 
+/*
+ * Opens the device of the driver. INVALID_HANDLE_VALUE if it is not loaded.
+ * 開啟驅動程式的裝置。尚未載入時為 INVALID_HANDLE_VALUE。
+ */
 static HANDLE open_device( void ) {
 
     return CreateFileA( "\\\\.\\"DFDDW_NAME, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL );
 }
 
 
+/*
+ * What an error of Windows means for the user, and what to do about it.
+ * 說明 Windows 錯誤代碼的意義，以及使用者可採取的處理方式。
+ */
 static void explain( DWORD err ) {
 
     fprintf( stderr, "Cannot load dfdd.sys: error %lu\n", (unsigned long)err );
@@ -254,6 +302,10 @@ static void explain( DWORD err ) {
 }
 
 
+/*
+ * Closes the device, and removes the driver if this process has loaded it.
+ * 關閉裝置；若驅動程式由此程序載入，則一併移除。
+ */
 static void driver_close( void ) {
 
     SERVICE_STATUS status;
@@ -274,6 +326,7 @@ static void driver_close( void ) {
     }
 
     // Not possible before the driver has gone
+    // 必須等驅動程式移除後才能進行
     for( tries = 0 ; unpacked[ 0 ] && (tries < 20) ; tries++ ) {
 
         if( DeleteFileW( unpacked ) ) {
@@ -289,6 +342,9 @@ static void driver_close( void ) {
 /*
  * Where the driver is. The one inside goes to the drivers directory of
  * Windows, as only administrators can exchange it there before it is loaded.
+ *
+ * 決定驅動程式的位置。內建的版本會放到 Windows 的 drivers 目錄，因為只有系統管
+ * 理員能在載入前更換該處的檔案。
  */
 static DWORD find_driver( wchar_t *path ) {
 
@@ -329,6 +385,10 @@ static DWORD find_driver( wchar_t *path ) {
 }
 
 
+/*
+ * Registers the driver as a service and starts it.
+ * 將驅動程式註冊為服務並啟動。
+ */
 static int load_driver( void ) {
 
     wchar_t path[ MAX_PATH + 16 ];
@@ -351,6 +411,7 @@ static int load_driver( void ) {
         if( !service && (GetLastError() == ERROR_SERVICE_EXISTS) ) {
 
             // Left over from a run that did not end properly
+            // 先前未正常結束時留下的
             service = OpenServiceW( scm, L""DFDDW_NAME, SERVICE_ALL_ACCESS );
             if( service ) {
 
@@ -380,6 +441,12 @@ static int load_driver( void ) {
 }
 
 
+/*
+ * Uses the driver if it is there already, else loads it. Then checks that its
+ * interface is the one of this program.
+ *
+ * 驅動程式已存在時直接使用，否則載入。接著檢查其介面版本是否與此程式相符。
+ */
 static int driver_open( void ) {
 
     struct dfddw_req_t req = { .space = DFDDW_VERSION_CHECK, .size = 1, .width = 1 };
@@ -422,6 +489,7 @@ static int driver_open( void ) {
 
 /*
  * Hardware, through the driver. done returns how many bytes were accessed.
+ * 透過驅動程式存取硬體。done 傳回實際存取的位元組數。
  */
 static int transfer( int space, int write, uint64_t addr, uint8_t *data, unsigned int size, int width, unsigned int *done ) {
 
@@ -449,6 +517,10 @@ static int transfer( int space, int write, uint64_t addr, uint8_t *data, unsigne
 }
 
 
+/*
+ * The same for writing one value.
+ * 同上，用於寫入單一數值。
+ */
 static int transfer_value( int space, uint64_t addr, uint32_t value, int size, unsigned int *done ) {
 
     uint8_t data[ 4 ];
@@ -458,6 +530,10 @@ static int transfer_value( int space, uint64_t addr, uint32_t value, int size, u
 }
 
 
+/*
+ * Reads one value of physical memory, see x86.h.
+ * 讀取實體記憶體的一個值，請見 x86.h。
+ */
 uint32_t phys_read( uint64_t addr, int size ) {
 
     uint8_t data[ 4 ];
@@ -468,6 +544,10 @@ uint32_t phys_read( uint64_t addr, int size ) {
 }
 
 
+/*
+ * Writes one value to physical memory, see x86.h.
+ * 將一個值寫入實體記憶體，請見 x86.h。
+ */
 void phys_write( uint64_t addr, uint32_t value, int size ) {
 
     unsigned int done;
@@ -476,7 +556,10 @@ void phys_write( uint64_t addr, uint32_t value, int size ) {
 }
 
 
-/* The PCIe extended space is only used through ECAM. MCFG tells where it is. */
+/*
+ * The PCIe extended space is only used through ECAM. MCFG tells where it is.
+ * PCIe 延伸空間只透過 ECAM 存取，其位置由 MCFG 提供。
+ */
 static void find_ecam( void ) {
 
     static uint8_t table[ 4096 ];
@@ -484,6 +567,7 @@ static void find_ecam( void ) {
     UINT len = GetSystemFirmwareTable( 0x41435049 /* ACPI */, 0x4746434d /* MCFG */, table, sizeof( table ) );
 
     // First allocation structure, of segment 0
+    // 第一個配置結構，屬於 segment 0
     if( (len >= 60) && (len <= sizeof( table )) && !table[ 52 ] && !table[ 53 ] ) {
 
         memcpy( &base, table + 44, sizeof( base ) );
@@ -496,12 +580,20 @@ static void find_ecam( void ) {
 }
 
 
+/*
+ * Which of the optional abilities this platform has.
+ * 此平台具備哪些選用能力。
+ */
 unsigned int hal_caps( void ) {
 
     return HAL_CAP_MEM64 | HAL_CAP_MSR | HAL_CAP_VARS | (x86_has_ecam() ? HAL_CAP_PCIEXT : 0);
 }
 
 
+/*
+ * Uses the driver for the first 256 bytes and ECAM for the rest.
+ * 前 256 位元組使用驅動程式，其餘使用 ECAM。
+ */
 static int pci_transfer( int write, int bus, int dev, int fun, int reg, uint8_t *data, unsigned int size, int width, unsigned int *done ) {
 
     uint64_t addr = ((uint32_t)bus << 20) | (dev << 15) | (fun << 12) | reg;
@@ -522,6 +614,10 @@ static int pci_transfer( int write, int bus, int dev, int fun, int reg, uint8_t 
 }
 
 
+/*
+ * Reads 16 bits of the configuration space.
+ * 讀取組態空間的 16 位元。
+ */
 int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 
     uint8_t data[ 2 ];
@@ -533,11 +629,16 @@ int hal_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
     }
 
     // Nothing for a bus, two bytes of all ones for a device that does not exist
+    // 匯流排不存在時沒有資料，裝置不存在時為兩個全 1 的位元組
     *value = (done == 2) ? data[ 0 ] | (data[ 1 ] << 8) : 0xffff;
     return 0;
 }
 
 
+/*
+ * Writes one value to the configuration space, and no other bytes.
+ * 將一個值寫入組態空間，不影響其他位元組。
+ */
 int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
     uint8_t data[ 4 ];
@@ -557,6 +658,10 @@ int hal_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size 
 }
 
 
+/*
+ * Reads one of the 16 pages of 256 bytes.
+ * 讀取 16 頁中的一頁，每頁 256 位元組。
+ */
 int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 
     unsigned int done;
@@ -574,6 +679,10 @@ int hal_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 }
 
 
+/*
+ * Writes one value to physical memory with one access.
+ * 以單次存取將一個值寫入實體記憶體。
+ */
 int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 
     unsigned int done;
@@ -591,6 +700,10 @@ int hal_mem_write( uint64_t addr, uint32_t value, int size ) {
 }
 
 
+/*
+ * Reads 256 bytes of physical memory, size bytes at a time.
+ * 讀取 256 位元組的實體記憶體，每次存取 size 位元組。
+ */
 int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
     unsigned int done;
@@ -608,6 +721,10 @@ int hal_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 }
 
 
+/*
+ * Writes one I/O port.
+ * 寫入一個 I/O port。
+ */
 int hal_io_write( uint16_t port, uint32_t value, int size ) {
 
     unsigned int done;
@@ -616,6 +733,10 @@ int hal_io_write( uint16_t port, uint32_t value, int size ) {
 }
 
 
+/*
+ * Reads one I/O port.
+ * 讀取一個 I/O port。
+ */
 int hal_io_read( uint16_t port, uint32_t *value, int size ) {
 
     unsigned int done;
@@ -627,6 +748,10 @@ int hal_io_read( uint16_t port, uint32_t *value, int size ) {
 }
 
 
+/*
+ * Reads 256 bytes of I/O ports, size bytes at a time.
+ * 讀取 256 位元組的 I/O port，每次存取 size 位元組。
+ */
 int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
 
     unsigned int done;
@@ -635,6 +760,10 @@ int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
 }
 
 
+/*
+ * Writes one byte of CMOS.
+ * 寫入 CMOS 的一個位元組。
+ */
 int hal_cmos_write8( uint8_t idx, uint8_t value ) {
 
     unsigned int done;
@@ -643,6 +772,10 @@ int hal_cmos_write8( uint8_t idx, uint8_t value ) {
 }
 
 
+/*
+ * Reads all 256 bytes of CMOS.
+ * 讀取 CMOS 全部的 256 位元組。
+ */
 int hal_cmos_read_page( uint8_t *buf ) {
 
     unsigned int done;
@@ -653,6 +786,7 @@ int hal_cmos_read_page( uint8_t *buf ) {
 
 /*
  * MSRs. The upper half of the address is the CPU.
+ * MSR。位址的高半部為 CPU 編號。
  */
 int hal_cpu_count( void ) {
 
@@ -663,6 +797,10 @@ int hal_cpu_count( void ) {
 }
 
 
+/*
+ * One MSR request to the driver.
+ * 向驅動程式送出一次 MSR 請求。
+ */
 static int msr( int write, int cpu, uint32_t idx, uint64_t *value ) {
 
     unsigned int done = 0;
@@ -671,12 +809,20 @@ static int msr( int write, int cpu, uint32_t idx, uint64_t *value ) {
 }
 
 
+/*
+ * Reads one MSR. Nonzero if the CPU or the system refuses it.
+ * 讀取一個 MSR。CPU 或系統拒絕時傳回非零。
+ */
 int hal_msr_read( int cpu, uint32_t idx, uint64_t *value ) {
 
     return msr( 0, cpu, idx, value );
 }
 
 
+/*
+ * Writes one MSR. Nonzero if the CPU or the system refuses it.
+ * 寫入一個 MSR。CPU 或系統拒絕時傳回非零。
+ */
 int hal_msr_write( int cpu, uint32_t idx, uint64_t value ) {
 
     return msr( 1, cpu, idx, &value );
@@ -685,10 +831,11 @@ int hal_msr_write( int cpu, uint32_t idx, uint64_t value ) {
 
 /*
  * UEFI variables. Windows only lists them through its native interface.
+ * UEFI 變數。Windows 只透過原生介面提供清單。
  */
 typedef struct {
 
-    ULONG   next;               /* offset of the next entry, 0 for the last */
+    ULONG   next;               /* offset of the next entry, 0 for the last / 下一個項目的偏移，最後一個為 0 */
     GUID    guid;
     WCHAR   name[ 1 ];
 
@@ -698,6 +845,12 @@ typedef LONG (NTAPI *Enumerate_t)( ULONG, PVOID, PULONG );
 typedef DWORD (WINAPI *GetVariableEx_t)( LPCWSTR, LPCWSTR, PVOID, DWORD, PDWORD );
 
 
+/*
+ * The next UEFI variable, from the first one again if first is set. Nonzero
+ * after the last.
+ *
+ * 取得下一個 UEFI 變數；first 不為 0 時從頭開始。超過最後一個時傳回非零。
+ */
 int hal_var_next( HalVar *v, int first ) {
 
     static char *all;
@@ -714,6 +867,7 @@ int hal_var_next( HalVar *v, int first ) {
         enable_privilege( "SeSystemEnvironmentPrivilege" );
 
         // 1: only names
+        // 1：只取得名稱
         enumerate = (Enumerate_t)(void *)GetProcAddress( GetModuleHandleA( "ntdll.dll" )
                                                        , "NtEnumerateSystemEnvironmentValuesEx" );
         if( enumerate ) {
@@ -744,6 +898,10 @@ int hal_var_next( HalVar *v, int first ) {
 }
 
 
+/*
+ * The contents of a UEFI variable. Returns the length, negative if it failed.
+ * 讀取 UEFI 變數的內容。傳回長度，失敗時為負值。
+ */
 long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max ) {
 
     HMODULE dll = GetModuleHandleA( "kernel32.dll" );
@@ -758,6 +916,7 @@ long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max ) {
               , guid.Data4[ 3 ], guid.Data4[ 4 ], guid.Data4[ 5 ], guid.Data4[ 6 ], guid.Data4[ 7 ] );
 
     // Windows 7 does not tell the attributes
+    // Windows 7 不提供屬性
     len = get ? get( (LPCWSTR)v->name, text, buf, max, &flags )
               : GetFirmwareEnvironmentVariableW( (LPCWSTR)v->name, text, buf, max );
     *attr = flags;
@@ -765,7 +924,10 @@ long hal_var_read( const HalVar *v, uint32_t *attr, void *buf, size_t max ) {
 }
 
 
-/* Windows gives the contents of the tables, but not where they are */
+/*
+ * Windows gives the contents of the tables, but not where they are
+ * Windows 會提供表格內容，但不提供位址
+ */
 void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
 
     (void)rsdp;
@@ -776,11 +938,17 @@ void hal_firmware( uint64_t *rsdp, uint64_t *smbios ) {
 /*
  * Screen and keyboard: a console screen buffer of its own. The attributes of
  * the console are those of PC text mode.
+ *
+ * 螢幕與鍵盤：使用獨立的主控台畫面緩衝區。主控台的屬性與 PC 文字模式相同。
  */
 static HANDLE con_in, con_out;
 static DWORD con_mode;
 
 
+/*
+ * Makes the screen buffer, 80x25, and shows it.
+ * 建立 80x25 的畫面緩衝區並顯示。
+ */
 static int con_open( void ) {
 
     COORD size = { TUI_COLS, TUI_ROWS };
@@ -795,6 +963,7 @@ static int con_open( void ) {
     }
 
     // The buffer cannot be smaller than the window, nor the other way round
+    // 緩衝區不能小於視窗，反之視窗也不能大於緩衝區
     SetConsoleScreenBufferSize( con_out, size );
     SetConsoleWindowInfo( con_out, TRUE, &window );
     SetConsoleScreenBufferSize( con_out, size );
@@ -805,6 +974,10 @@ static int con_open( void ) {
 }
 
 
+/*
+ * Shows the old screen buffer again.
+ * 恢復顯示原本的畫面緩衝區。
+ */
 static void con_close( void ) {
 
     SetConsoleMode( con_in, con_mode );
@@ -813,6 +986,10 @@ static void con_close( void ) {
 }
 
 
+/*
+ * Shows a piece of text with one attribute.
+ * 以單一屬性顯示一段文字。
+ */
 void con_draw( int row, int col, unsigned char attr, const char *text, int len ) {
 
     CHAR_INFO cells[ TUI_COLS ];
@@ -830,11 +1007,19 @@ void con_draw( int row, int col, unsigned char attr, const char *text, int len )
 }
 
 
+/*
+ * All changes of this frame have been drawn.
+ * 本次畫面的變動已全部繪製完成。
+ */
 void con_present( void ) {
 
 }
 
 
+/*
+ * The next key, or HKEY_NONE. Never waits.
+ * 下一個按鍵，沒有則為 HKEY_NONE。絕不等待。
+ */
 int con_getkey( void ) {
 
     INPUT_RECORD in;
@@ -873,6 +1058,12 @@ int con_getkey( void ) {
 
 /*
  * System
+ * 系統
+ */
+
+/*
+ * Local time of day.
+ * 目前的本地時間。
  */
 void sys_time( int *hour, int *min, int *sec ) {
 
@@ -885,12 +1076,20 @@ void sys_time( int *hour, int *min, int *sec ) {
 }
 
 
+/*
+ * Short pause between two frames, so that the CPU is not kept busy.
+ * 兩次畫面之間的短暫停頓，避免 CPU 持續忙碌。
+ */
 void sys_idle( void ) {
 
     Sleep( 1 );
 }
 
 
+/*
+ * Loads a whole file into memory, NULL if that fails.
+ * 將整個檔案讀入記憶體，失敗時為 NULL。
+ */
 char *sys_load_file( const char *path, size_t *len ) {
 
     char *text = NULL;
@@ -901,6 +1100,7 @@ char *sys_load_file( const char *path, size_t *len ) {
     if( !f ) {
 
         // Only pci.ids is ever asked for
+        // 只會要求 pci.ids
         text = (char *)packed_file( RES_PCIIDS, &res_len );
         *len = res_len;
         return text;
@@ -916,7 +1116,10 @@ char *sys_load_file( const char *path, size_t *len ) {
     return text;
 }
 
-/* In the current directory */
+/*
+ * In the current directory
+ * 位於目前目錄
+ */
 int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len ) {
 
     FILE *f = fopen( path, off ? "ab" : "wb" );
@@ -932,6 +1135,10 @@ int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len 
 }
 
 
+/*
+ * Reads a part of a file, see hal.h.
+ * 讀取檔案的一部分，請見 hal.h。
+ */
 long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
 
     FILE *f = fopen( path, "rb" );
@@ -952,7 +1159,10 @@ long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
 }
 
 
-/* The window is being closed */
+/*
+ * The window is being closed
+ * 視窗即將關閉
+ */
 static BOOL WINAPI on_close( DWORD event ) {
 
     if( event == CTRL_CLOSE_EVENT ) {
@@ -963,7 +1173,10 @@ static BOOL WINAPI on_close( DWORD event ) {
 }
 
 
-/* By default a sleep takes up to 16ms. winmm.dll may be missing. */
+/*
+ * By default a sleep takes up to 16ms. winmm.dll may be missing.
+ * 預設情況下，休眠最長可達 16ms。winmm.dll 可能不存在。
+ */
 static void fast_timer( void ) {
 
     typedef UINT (WINAPI *Begin_t)( UINT );
@@ -977,6 +1190,10 @@ static void fast_timer( void ) {
 }
 
 
+/*
+ * Reads the options, opens the platform and runs the program.
+ * 讀取命令列選項、開啟平台並執行程式。
+ */
 int main( int argc, char **argv ) {
 
     char pciname[ MAX_PATH + 16 ] = "";
@@ -984,6 +1201,7 @@ int main( int argc, char **argv ) {
     int i, failed, maxbus = DFDK_MAX_PCIBUS - 1;
 
     // pci.ids is expected next to the program
+    // 預期 pci.ids 與程式位於同一目錄
     if( GetModuleFileNameA( NULL, pciname, MAX_PATH ) && (slash = strrchr( pciname, '\\' )) ) {
 
         slash[ 1 ] = 0;

@@ -16,7 +16,10 @@
  * GNU General Public License for more details.
  *
  */
-/* UEFI variables. There is no way to change one, as that can brick a machine. */
+/*
+ * UEFI variables. There is no way to change one, as that can brick a machine.
+ * UEFI 變數。刻意不提供修改功能，因為改錯可能讓機器無法開機。
+ */
 #include "hal.h"
 #include "dfdk.h"
 
@@ -29,9 +32,9 @@
 typedef struct {
 
     HalVar      var;
-    uint32_t    len;            /* 0: cannot be read */
+    uint32_t    len;            /* 0: cannot be read / 0：無法讀取 */
     uint32_t    attr;
-    uint8_t     mark;           /* 1: changed, 2: was not saved */
+    uint8_t     mark;           /* 1: changed, 2: was not saved / 1：已變更，2：未曾存檔 */
 
 } Variable;
 
@@ -40,6 +43,10 @@ static int count, top, bar, showing;
 static char title[ 200 ], file[ 64 ];
 
 
+/*
+ * The name as ASCII, with a question mark for anything else.
+ * 轉為 ASCII 的名稱，其他字元以問號代替。
+ */
 static void ascii_name( const HalVar *v, char *to, int max ) {
 
     int i;
@@ -52,6 +59,10 @@ static void ascii_name( const HalVar *v, char *to, int max ) {
 }
 
 
+/*
+ * Adds a GUID in the usual form.
+ * 附加一般格式的 GUID。
+ */
 static char *add_guid( char *to, const uint8_t *guid ) {
 
     int i;
@@ -74,6 +85,13 @@ static char *add_guid( char *to, const uint8_t *guid ) {
 }
 
 
+/*
+ * Adds the attributes in short form: NV (non-volatile), BS (boot services),
+ * RT (runtime), AT (writing needs authentication).
+ *
+ * 附加縮寫形式的屬性：NV（非揮發性）、BS（開機服務）、RT（執行階段）、AT（寫
+ * 入需要驗證）。
+ */
 static char *add_attributes( char *to, uint32_t attr ) {
 
     to = text_add( to, (attr & 0x01) ? "NV " : "-- " );
@@ -83,7 +101,10 @@ static char *add_attributes( char *to, uint32_t attr ) {
 }
 
 
-/* Reads a variable into the buffer */
+/*
+ * Reads a variable into the buffer
+ * 將變數內容讀入緩衝區
+ */
 static void load( int i ) {
 
     Variable *v = &list[ i ];
@@ -101,6 +122,7 @@ static void load( int i ) {
     add_attributes( p, v->attr );
 
     // Not all characters are possible in a file name
+    // 並非所有字元都能用於檔名
     ascii_name( &v->var, file, FILE_NAME_LEN + 1 );
     for( j = 0 ; file[ j ] ; j++ ) {
 
@@ -118,6 +140,10 @@ static void load( int i ) {
 }
 
 
+/*
+ * Called when the screen is chosen: makes the list again.
+ * 選擇此畫面時呼叫：重新建立清單。
+ */
 void var_enter( void ) {
 
     static HalVar v;
@@ -138,6 +164,10 @@ void var_enter( void ) {
 }
 
 
+/*
+ * Reads variable i into the buffer and describes it. 0 after the last one.
+ * 將第 i 個變數讀入緩衝區並描述其範圍。超過最後一個時傳回 0。
+ */
 int var_region( int i, SnapRegion *r ) {
 
     if( i >= count ) {
@@ -151,12 +181,20 @@ int var_region( int i, SnapRegion *r ) {
 }
 
 
+/*
+ * Marks variable i in the list.
+ * 標示清單中的第 i 個變數。
+ */
 void var_mark( int i, int mark ) {
 
     list[ i ].mark = mark;
 }
 
 
+/*
+ * Finds a variable by its name.
+ * 依名稱搜尋變數。
+ */
 int var_find( void ) {
 
     char name[ 100 ];
@@ -177,6 +215,10 @@ int var_find( void ) {
 }
 
 
+/*
+ * One frame of the list, or of the contents of one variable.
+ * 繪製一次清單，或某個變數的內容。
+ */
 void var_screen( int key ) {
 
     const Variable *v;

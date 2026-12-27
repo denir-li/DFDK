@@ -2,6 +2,9 @@
 rem Makes Windows PE media that start dfdk, with test signing enabled.
 rem Needs the Windows ADK with its Windows PE add-on. To be run as administrator
 rem in the "Deployment and Imaging Tools Environment" of the ADK.
+rem
+rem The comments in here are English only: in cmd with a Chinese code page, UTF-8
+rem text can swallow the end of a line. See README.zh-TW.md for Chinese.
 setlocal
 
 if "%~3"=="" goto usage
@@ -11,6 +14,7 @@ set "HERE=%~dp0"
 set "WORK=%~2"
 set "MOUNTED="
 
+rem What has to be next to this script
 for %%f in (dfdk.exe dfdd.sys sign.ps1) do if not exist "%HERE%%%f" (
     echo %%f has to be in the directory of this script.
     exit /b 1
@@ -22,6 +26,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem Only works for administrators
 net session >nul 2>&1
 if errorlevel 1 (
     echo This has to be run as administrator.
@@ -54,6 +59,7 @@ copy /y "%HERE%dfdd.sys" "%WORK%\mount\dfdk" >nul
 if errorlevel 1 goto failed
 if exist "%HERE%pci.ids" copy /y "%HERE%pci.ids" "%WORK%\mount\dfdk" >nul
 
+rem startnet.cmd is what Windows PE runs at the start
 >>"%WORK%\mount\Windows\System32\startnet.cmd" echo cd /d %%SystemDrive%%\dfdk
 >>"%WORK%\mount\Windows\System32\startnet.cmd" echo dfdk.exe
 
@@ -75,6 +81,7 @@ echo.
 echo Done. Switch Secure Boot off on the computer to be tested.
 exit /b 0
 
+rem Do not leave the image mounted, else the directory cannot be deleted
 :failed
 echo.
 echo Failed.

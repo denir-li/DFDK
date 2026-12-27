@@ -16,7 +16,10 @@
  * GNU General Public License for more details.
  *
  */
-/* List of the ACPI tables and SMBIOS structures. Enter shows one in memory. */
+/*
+ * List of the ACPI tables and SMBIOS structures. Enter shows one in memory.
+ * ACPI 表格與 SMBIOS 結構的清單。按 Enter 在記憶體畫面檢視。
+ */
 #include "hal.h"
 #include "dfdk.h"
 
@@ -57,7 +60,10 @@ static const struct {
 };
 
 
-/* Whole pages are read, so that nothing beyond the wanted bytes is touched */
+/*
+ * Whole pages are read, so that nothing beyond the wanted bytes is touched
+ * 以整頁讀取，確保不會碰到所需範圍以外的位元組
+ */
 static void peek( uint64_t addr, void *to, int len ) {
 
     static uint8_t page[ HAL_PAGE_SIZE ];
@@ -76,6 +82,10 @@ static void peek( uint64_t addr, void *to, int len ) {
 }
 
 
+/*
+ * A little endian number at a physical address.
+ * 某個實體位址上的 little endian 數值。
+ */
 static uint64_t peek_value( uint64_t addr, int size ) {
 
     uint8_t buf[ 8 ];
@@ -85,6 +95,10 @@ static uint64_t peek_value( uint64_t addr, int size ) {
 }
 
 
+/*
+ * Adds an entry to the list. NULL if it is full.
+ * 在清單中加入一個項目。清單已滿時傳回 NULL。
+ */
 static Table *add( uint64_t addr, uint32_t len, const char *name ) {
 
     Table *t;
@@ -103,8 +117,11 @@ static Table *add( uint64_t addr, uint32_t len, const char *name ) {
 }
 
 
+/* ACPI */
+
 /*
- * ACPI
+ * Adds an ACPI table with what its header says.
+ * 依 ACPI 表格標頭的內容加入清單。
  */
 static void add_acpi( uint64_t addr ) {
 
@@ -138,6 +155,7 @@ static void add_acpi( uint64_t addr ) {
     }
 
     // FACS has no such header. OEM ID, OEM table ID, revision.
+    // FACS 沒有這種標頭。依序為 OEM ID、OEM table ID、版本。
     if( !same_bytes( sig, "FACS", 4 ) ) {
 
         p = t->text;
@@ -154,6 +172,7 @@ static void add_acpi( uint64_t addr ) {
     }
 
     // The fixed table knows two more, with 64-bit addresses if it is long enough
+    // FADT 還記錄了另外兩個表格，長度足夠時使用 64 位元位址
     if( same_bytes( sig, "FACP", 4 ) ) {
 
         next = (len >= 148) ? peek_value( addr + 140, 8 ) : 0;
@@ -164,6 +183,10 @@ static void add_acpi( uint64_t addr ) {
 }
 
 
+/*
+ * Follows the pointers from the RSDP to the RSDT or XSDT and to all tables.
+ * 從 RSDP 沿著指標找到 RSDT 或 XSDT，再找出所有表格。
+ */
 static void find_acpi( uint64_t rsdp ) {
 
     char head[ 36 ];
@@ -205,8 +228,11 @@ static void find_acpi( uint64_t rsdp ) {
 }
 
 
+/* SMBIOS */
+
 /*
- * SMBIOS
+ * Adds the entry point and all structures of the SMBIOS table.
+ * 加入 SMBIOS 進入點與其表格中的所有結構。
  */
 static void find_smbios( uint64_t entry ) {
 
@@ -266,6 +292,7 @@ static void find_smbios( uint64_t entry ) {
         }
 
         // The strings follow, the first one is shown. Two zero bytes end them.
+        // 其後為字串，只顯示第一個。以兩個 0 位元組結束。
         addr += len;
         in_first = 1;
         last = 1;
@@ -275,6 +302,7 @@ static void find_smbios( uint64_t entry ) {
             if( !ch && last ) {
 
                 // Without any string there are two zero bytes too
+                // 沒有任何字串時，同樣有兩個 0 位元組
                 if( in_first ) {
 
                     addr++;
@@ -301,7 +329,10 @@ static void find_smbios( uint64_t entry ) {
 }
 
 
-/* On a PC with BIOS they are found by their signature */
+/*
+ * On a PC with BIOS they are found by their signature
+ * 在 BIOS 電腦上，以特徵字串尋找
+ */
 static void search( uint64_t *rsdp, uint64_t *smbios ) {
 
     uint64_t addr, ebda = peek_value( 0x40e, 2 ) << 4;
@@ -316,6 +347,7 @@ static void search( uint64_t *rsdp, uint64_t *smbios ) {
     for( addr = ebda ; addr < 0x100000 ; addr += HAL_PAGE_SIZE ) {
 
         // Then nothing but the BIOS itself
+        // 只剩 BIOS 本身可以搜尋
         if( addr == (ebda + 0x400) ) {
 
             addr = 0xe0000;
@@ -338,6 +370,10 @@ static void search( uint64_t *rsdp, uint64_t *smbios ) {
 }
 
 
+/*
+ * Called when the screen is chosen: makes the list again.
+ * 選擇此畫面時呼叫：重新建立清單。
+ */
 void table_enter( void ) {
 
     uint64_t rsdp = 0, smbios = 0;
@@ -360,7 +396,10 @@ void table_enter( void ) {
 }
 
 
-/* Address of an ACPI table, 0 if there is none */
+/*
+ * Address of an ACPI table, 0 if there is none
+ * 某個 ACPI 表格的位址，沒有則為 0
+ */
 uint64_t table_address( const char *name ) {
 
     int i;
@@ -377,6 +416,10 @@ uint64_t table_address( const char *name ) {
 }
 
 
+/*
+ * Finds an entry by its name or text.
+ * 依名稱或文字搜尋項目。
+ */
 int table_find( void ) {
 
     int i, at;
@@ -395,7 +438,10 @@ int table_find( void ) {
 }
 
 
-/* Returns nonzero if an entry was chosen, which is then on the memory screen */
+/*
+ * Returns nonzero if an entry was chosen, which is then on the memory screen
+ * 選取項目時傳回非零，記憶體畫面已切換到該位址
+ */
 int table_screen( int key ) {
 
     const Table *t;

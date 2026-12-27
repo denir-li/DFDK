@@ -23,6 +23,12 @@
  *
  * Not for FreeBSD: its ncurses ignores the environment when run by root, but
  * the base system always has the descriptions.
+ *
+ * make EMBED=1：將終端機描述內建在程式中。即使是靜態連結，ncurses 仍會從系統讀
+ * 取這些描述，但救援系統與 initramfs 映像可能沒有。
+ *
+ * 不適用於 FreeBSD：以 root 執行時，其 ncurses 會忽略環境變數，但基本系統一定
+ * 有這些描述。
  */
 #include <stdlib.h>
 #include <string.h>
@@ -36,7 +42,7 @@
 static const struct {
 
     const char *name;
-    const char *info;       /* as accepted in TERMINFO by ncurses 6.1 */
+    const char *info;       /* as accepted in TERMINFO by ncurses 6.1 / ncurses 6.1 起可由 TERMINFO 接受的格式 */
 
 } terms[] = {
 
@@ -46,6 +52,12 @@ static const struct {
 #define TERMS       (int)(sizeof( terms ) / sizeof( terms[ 0 ] ))
 
 
+/*
+ * If the system does not know the terminal, gives ncurses the built-in
+ * description through the environment.
+ *
+ * 系統不認得終端機時，透過環境變數將內建描述交給 ncurses。
+ */
 void posix_find_terminal( void ) {
 
     const char *name = getenv( "TERM" );
@@ -67,6 +79,7 @@ void posix_find_terminal( void ) {
     }
 
     // Nearly every other terminal understands the first one, xterm
+    // 幾乎所有其他終端機都能理解第一種，也就是 xterm
     i %= TERMS;
     setenv( "TERM", terms[ i ].name, 1 );
     setenv( "TERMINFO", terms[ i ].info, 1 );

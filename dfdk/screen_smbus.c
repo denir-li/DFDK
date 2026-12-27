@@ -19,12 +19,18 @@
 /*
  * SMBus of Intel chipsets, and the SPD of the memory modules on it. The
  * register set has been the same since the 82801.
+ *
+ * Intel 晶片組的 SMBus，以及其上記憶體模組的 SPD。這組暫存器自 82801 以來一直
+ * 相同。
  */
 #include "hal.h"
 #include "dfdk.h"
 
 
-/* Registers, from the I/O base */
+/*
+ * Registers, from the I/O base
+ * 暫存器，相對於 I/O 基底位址
+ */
 #define HST_STS         0x00
 #define HST_CNT         0x02
 #define HST_CMD         0x03
@@ -36,7 +42,11 @@
 #define STS_DONE        0x02
 #define STS_ERRORS      0x1c
 #define STS_CLEAR       0x9e
-#define STS_INUSE       0x40        /* 0 when read: now it is ours. Writing 1 gives it back. */
+/*
+ * 0 when read: now it is ours. Writing 1 gives it back.
+ * 讀到 0 表示已取得使用權，寫入 1 則交還。
+ */
+#define STS_INUSE       0x40
 #define CNT_KILL        0x02
 #define CNT_BYTE        0x04
 #define CNT_BYTE_DATA   0x08
@@ -45,10 +55,16 @@
 #define FIRST_SPD       0x50
 #define MODULES         8
 
-/* DDR4 has two pages of 256 bytes. An access to one of these selects it. */
+/*
+ * DDR4 has two pages of 256 bytes. An access to one of these selects it.
+ * DDR4 有兩個 256 位元組的分頁，存取以下位址之一即可選取。
+ */
 #define DDR4_PAGE_0     0x36
 
-/* DDR5 has 8 pages of 128 bytes, selected with a register */
+/*
+ * DDR5 has 8 pages of 128 bytes, selected with a register
+ * DDR5 有 8 個 128 位元組的分頁，以暫存器選取
+ */
 #define DDR5_PAGE_REG   0x0b
 #define DDR5_MEMORY     0x80
 
@@ -59,8 +75,8 @@ typedef struct {
 
     int         present;
     uint8_t     type;
-    uint32_t    len;            /* bytes that could be read */
-    uint32_t    megabytes;      /* 0: unknown               */
+    uint32_t    len;            /* bytes that could be read / 能夠讀取的位元組數 */
+    uint32_t    megabytes;      /* 0: unknown / 0：未知 */
     char        part[ 32 ];
 
 } Module;
@@ -71,12 +87,18 @@ static uint16_t base;
 static int left_reserved;
 static int bar, showing;
 static uint64_t address;
-static int addr_input;          /* see hex_address() */
+static int addr_input;          /* see hex_address() / 請見 hex_address() */
 static char title[ 80 ], file[ 24 ];
 
 
 /*
  * Controller
+ * 控制器
+ */
+
+/*
+ * Reads a register of the controller.
+ * 讀取控制器的暫存器。
  */
 static int in( int reg ) {
 
@@ -87,19 +109,28 @@ static int in( int reg ) {
 }
 
 
+/*
+ * Writes a register of the controller.
+ * 寫入控制器的暫存器。
+ */
 static void out( int reg, uint8_t value ) {
 
     hal_io_write( base + reg, value, 1 );
 }
 
 
-/* Returns nonzero if nobody answers or the bus is not free */
+/*
+ * Returns nonzero if nobody answers or the bus is not free
+ * 沒有裝置回應或匯流排忙碌時傳回非零
+ */
 static int transfer( int addr, int read, uint8_t cmd, int protocol, uint8_t *data ) {
 
     int status, tries, failed;
 
     // Shared with the firmware and drivers, which need a few milliseconds.
     // Some firmware never gives it back, so do not wait for that forever.
+    // 與韌體及驅動程式共用，它們需要數毫秒。
+    // 有些韌體永遠不會交還使用權，因此不無限期等待。
     for( tries = 0 ; ((status = in( HST_STS )) & STS_INUSE) && !left_reserved ; tries++ ) {
 
         left_reserved = (tries > 200);
@@ -117,6 +148,9 @@ static int transfer( int addr, int read, uint8_t cmd, int protocol, uint8_t *dat
         return 1;
     }
 
+    // Clear the old status, and switch the CRC and the 32 byte buffer off. Then address,
+    // command and data, and start.
+    // 清除舊狀態，並停用 CRC 與 32 位元組緩衝區。接著設定位址、命令與資料，然後啟動。
     out( HST_STS, STS_CLEAR );
     out( AUX_CTL, in( AUX_CTL ) & ~0x03 );
     out( HST_ADD, (addr << 1) | (read ? 1 : 0) );
@@ -128,6 +162,7 @@ static int transfer( int addr, int read, uint8_t cmd, int protocol, uint8_t *dat
     out( HST_CNT, protocol | CNT_START );
 
     // One byte takes a fraction of a millisecond
+    // 傳送一個位元組不到 1 毫秒
     for( tries = 0 ; ; tries++ ) {
 
         status = in( HST_STS );
@@ -138,12 +173,15 @@ static int transfer( int addr, int read, uint8_t cmd, int protocol, uint8_t *dat
         if( tries > 2200 ) {
 
             // Give up, and stop the controller too
+            // 放棄等待，同時讓控制器停止
             out( HST_CNT, CNT_KILL );
             sys_idle();
             out( HST_CNT, 0 );
             status = STS_ERRORS;
             break;
         }
+        // Reading the register takes about 1us, so this waits without a timer at first
+        // 讀取一次暫存器約需 1us，因此一開始不需要計時器就能等待
         if( tries > 2000 ) {
 
             sys_idle();
@@ -155,18 +193,27 @@ static int transfer( int addr, int read, uint8_t cmd, int protocol, uint8_t *dat
 
         *data = in( HST_D0 );
     }
+    // Writing ones clears the status, and gives the controller back to the others
+    // 寫入 1 可清除狀態，並將控制器交還給其他使用者
     out( HST_STS, STS_CLEAR | STS_INUSE );
     return failed;
 }
 
 
+/*
+ * Reads one byte of a device. Nonzero if it does not answer.
+ * 讀取裝置的一個位元組。沒有回應時傳回非零。
+ */
 static int read_byte( int addr, uint8_t off, uint8_t *data ) {
 
     return transfer( addr, 1, off, CNT_BYTE_DATA, data );
 }
 
 
-/* Class 0C05 with an I/O address. NULL if it was found, else what is missing. */
+/*
+ * Class 0C05 with an I/O address. NULL if it was found, else what is missing.
+ * 類別 0C05 且具有 I/O 位址的裝置。找到時傳回 NULL，否則傳回缺少的條件。
+ */
 static const char *find_controller( void ) {
 
     SnapRegion r;
@@ -191,6 +238,7 @@ static const char *find_controller( void ) {
         }
 
         // I/O enabled in the command register, and the host controller itself
+        // Command 暫存器已啟用 I/O，且 host controller 本身也已啟用
         base = hal_get( cfg + 0x20, 2 ) & 0xffe0;
         if( (cfg[ 0x20 ] & 0x01) && base && (cfg[ 0x04 ] & 0x01) && (cfg[ 0x40 ] & 0x01) ) {
 
@@ -202,6 +250,7 @@ static const char *find_controller( void ) {
             }
 
             // Reading has reserved it, if it was free
+            // 若原本是空閒的，讀取動作已經取得使用權
             if( !(i & STS_INUSE) ) {
 
                 out( HST_STS, STS_INUSE );
@@ -217,8 +266,11 @@ static const char *find_controller( void ) {
 }
 
 
+/* SPD */
+
 /*
- * SPD
+ * A shift to the left, of a value that is always 32 bits wide.
+ * 將固定為 32 位元的數值向左位移。
  */
 static uint32_t shifted( uint32_t value, int by ) {
 
@@ -226,7 +278,10 @@ static uint32_t shifted( uint32_t value, int by ) {
 }
 
 
-/* Size of one module from the numbers of its chips */
+/*
+ * Size of one module from the numbers of its chips
+ * 由晶片的規格數值計算單一模組的容量
+ */
 static uint32_t capacity( const uint8_t *spd ) {
 
     static const uint8_t ddr5_gigabits[] = { 0, 4, 8, 12, 16, 24, 32, 48, 64 };
@@ -238,6 +293,7 @@ static uint32_t capacity( const uint8_t *spd ) {
 
         case DDR2:
             // One bit for each size of a rank, from 128MB on and then 1GB on
+            // 每個位元代表一種 rank 容量，從 128MB 起，接著從 1GB 起
             for( chip = 0 ; chip < 8 ; chip++ ) {
 
                 if( spd[ 31 ] & (1 << chip) ) {
@@ -276,6 +332,7 @@ static uint32_t capacity( const uint8_t *spd ) {
             if( (spd[ 6 ] & 0x03) == 2 ) {
 
                 // Stacked
+                // 堆疊式封裝
                 dies = ((spd[ 6 ] >> 4) & 0x07) + 1;
             }
             break;
@@ -292,6 +349,7 @@ static uint32_t capacity( const uint8_t *spd ) {
             bus = spd[ 235 ] & 0x07;
 
             // Two channels on one module
+            // 單一模組上有兩個通道
             if( ((spd[ 235 ] >> 5) & 0x03) == 1 ) {
 
                 dies *= 2;
@@ -303,6 +361,7 @@ static uint32_t capacity( const uint8_t *spd ) {
     }
 
     // Chips have 4 << chip data lines, the bus has 8 << bus
+    // 晶片有 4 << chip 條資料線，匯流排有 8 << bus 條
     if( (chip > 3) || (bus > 3) || ((bus + 1) < chip) ) {
 
         return 0;
@@ -311,6 +370,10 @@ static uint32_t capacity( const uint8_t *spd ) {
 }
 
 
+/*
+ * The name of a memory type, from byte 2 of the SPD.
+ * 記憶體類型的名稱，依 SPD 的位元組 2 判斷。
+ */
 static const char *type_name( uint8_t type ) {
 
     switch( type ) {
@@ -332,6 +395,12 @@ static const char *type_name( uint8_t type ) {
 }
 
 
+/*
+ * The part number, which is at another place in each generation. Not readable
+ * characters become spaces.
+ *
+ * 料號，每一代 DDR 的位置都不同。無法顯示的字元以空白代替。
+ */
 static void part_number( const uint8_t *spd, uint32_t len, char *to ) {
 
     uint32_t at = 73;
@@ -352,6 +421,10 @@ static void part_number( const uint8_t *spd, uint32_t len, char *to ) {
 }
 
 
+/*
+ * Reads some bytes in a row. Returns how many answered.
+ * 連續讀取數個位元組。傳回有回應的數量。
+ */
 static uint32_t read_bytes( int addr, uint8_t first, uint8_t *to, int len ) {
 
     int i;
@@ -367,13 +440,17 @@ static uint32_t read_bytes( int addr, uint8_t first, uint8_t *to, int len ) {
 }
 
 
-/* Reads the whole SPD into the buffer. Returns its length. */
+/*
+ * Reads the whole SPD into the buffer. Returns its length.
+ * 將整份 SPD 讀入緩衝區，傳回其長度。
+ */
 static uint32_t read_spd( int addr ) {
 
     uint8_t type, page, was, data;
     uint32_t len = 0;
 
     // DDR5 modules have registers at the beginning, 51h 18h at first
+    // DDR5 模組開頭是暫存器，最前面為 51h 18h
     if( !read_byte( addr, 0, &type ) && (type == 0x51) && !read_byte( addr, 1, &data ) && (data == 0x18)
         && !read_byte( addr, DDR5_PAGE_REG, &was ) ) {
 
@@ -384,6 +461,7 @@ static uint32_t read_spd( int addr ) {
                 || read_byte( addr, DDR5_PAGE_REG, &data ) || ((data & 0x07) != page) ) {
 
                 // Chipsets can be set to refuse writing to modules
+                // 晶片組可設定為拒絕對模組寫入
                 break;
             }
             len += read_bytes( addr, DDR5_MEMORY, buf_data + len, 128 );
@@ -393,16 +471,21 @@ static uint32_t read_spd( int addr ) {
 
             len = read_bytes( addr, DDR5_MEMORY, buf_data, 128 );
         }
+        // The page that was selected before
+        // 還原原本選取的分頁
         transfer( addr, 0, DDR5_PAGE_REG, CNT_BYTE_DATA, &was );
         return len;
     }
 
+    // Byte 2 is the memory type in all generations up to DDR4
+    // DDR4 以前的各世代，位元組 2 都是記憶體類型
     if( read_byte( addr, 2, &type ) ) {
 
         return 0;
     }
 
     // Nobody has to answer when the page is selected
+    // 選取分頁時，不一定有裝置會回應
     data = 0;
     if( type == DDR4 ) {
 
@@ -417,6 +500,7 @@ static uint32_t read_spd( int addr ) {
         transfer( DDR4_PAGE_0, 0, 0, CNT_BYTE_DATA, &data );
 
         // The page did not change, so there are no more bytes
+        // 分頁沒有切換，表示沒有更多位元組
         if( (len == 512) && same_bytes( buf_data, buf_data + 256, 256 ) ) {
 
             len = 256;
@@ -429,6 +513,12 @@ static uint32_t read_spd( int addr ) {
 
 /*
  * Screen
+ * 畫面
+ */
+
+/*
+ * Called when the screen is chosen: looks for the controller and the modules.
+ * 選擇此畫面時呼叫：尋找控制器與記憶體模組。
  */
 void smbus_enter( void ) {
 
@@ -457,12 +547,17 @@ void smbus_enter( void ) {
 }
 
 
+/*
+ * Reads all of one device and opens the viewer for it.
+ * 讀取某個裝置的全部內容，並開啟檢視畫面。
+ */
 static void show( int addr ) {
 
     uint32_t len;
     char *p = title;
 
     // Other devices have no pages that are known here
+    // 其他裝置沒有此處已知的分頁機制
     len = ((addr >= FIRST_SPD) && (addr < (FIRST_SPD + MODULES))) ? read_spd( addr )
                                                                 : read_bytes( addr, 0, buf_data, 256 );
     if( !len ) {
@@ -484,6 +579,10 @@ static void show( int addr ) {
 }
 
 
+/*
+ * One frame of the list of modules, or of the contents of one.
+ * 繪製一次模組清單，或某個模組的內容。
+ */
 void smbus_screen( int key ) {
 
     const Module *m;

@@ -15,6 +15,13 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * Placeholders from LFDK, nothing calls them. SMBus is done by dfdk itself
+ * with the I/O ports, see screen_smbus.c.
+ *
+ * LFDK 留下來的空函式，沒有任何地方呼叫。SMBus 由 dfdk 自己透過 I/O port 存
+ * 取，請見 screen_smbus.c。
+ */
 #include <linux/module.h>
 #include <linux/init.h>
 #include <linux/errno.h>
@@ -39,39 +46,67 @@
 extern spinlock_t dfdd_lock;
 
 
+/*
+ * Not implemented
+ * 未實作
+ */
 unsigned char dfdd_i2c_read_byte( unsigned int addr ) {
 
     return 0;
 }
 
 
+/*
+ * Not implemented
+ * 未實作
+ */
 unsigned short int dfdd_i2c_read_word( unsigned int addr ) {
 
 	return 0;
 }
 
 
+/*
+ * Not implemented
+ * 未實作
+ */
 unsigned int dfdd_i2c_read_dword( unsigned int addr ) {
 
     return 0;
 }
 
 
+/*
+ * Not implemented
+ * 未實作
+ */
 void dfdd_i2c_write_byte( unsigned int value, unsigned int addr ) {
 
 }
 
 
+/*
+ * Not implemented
+ * 未實作
+ */
 void dfdd_i2c_write_word( unsigned int value, unsigned int addr ) {
 
 }
 
 
+/*
+ * Not implemented
+ * 未實作
+ */
 void dfdd_i2c_write_dword( unsigned int value, unsigned int addr ) {
 
 }
 
 
+/*
+ * Not implemented
+ * 未實作
+ */
 void dfdd_i2c_read_256byte( struct dfdd_i2c_t *pi2c ) { 
 
 }

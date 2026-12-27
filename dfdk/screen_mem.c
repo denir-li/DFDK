@@ -16,6 +16,12 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * The screens for memory, I/O ports and CMOS. They only differ in how the 256
+ * bytes are read and written.
+ *
+ * 記憶體、I/O port 與 CMOS 畫面。三者的差別只在於 256 位元組的讀寫方式。
+ */
 #include "hal.h"
 #include "dfdk.h"
 
@@ -23,10 +29,13 @@
 static uint8_t buf[ HAL_PAGE_SIZE ];
 
 static uint64_t phyaddr, ioaddr;
-static int mem_input, io_input;     /* see hex_address() */
+static int mem_input, io_input;     /* see hex_address() / 請見 hex_address() */
 
 
-/* first is what the cursor position is counted from */
+/*
+ * first is what the cursor position is counted from
+ * first 為游標位置的起算值
+ */
 static void show( int first, const uint8_t *old ) {
 
     int col;
@@ -42,6 +51,13 @@ static void show( int first, const uint8_t *old ) {
 }
 
 
+/*
+ * What is shown while an address is being typed: FF. Nothing is read then, as
+ * the half of an address could be anything.
+ *
+ * 輸入位址期間顯示的內容：全為 FF。此時不進行讀取，因為輸入到一半的位址可能指
+ * 向任何東西。
+ */
 static void blank( void ) {
 
     int i;
@@ -53,6 +69,10 @@ static void blank( void ) {
 }
 
 
+/*
+ * Shows this address, for the tables and for finding.
+ * 顯示此位址，供表格與搜尋功能使用。
+ */
 void mem_goto( uint64_t addr ) {
 
     phyaddr = addr;
@@ -61,6 +81,10 @@ void mem_goto( uint64_t addr ) {
 }
 
 
+/*
+ * Shows this port, for finding.
+ * 顯示此埠，供搜尋功能使用。
+ */
 void io_goto( uint16_t port ) {
 
     ioaddr = port;
@@ -68,7 +92,10 @@ void io_goto( uint16_t port ) {
 }
 
 
-/* An address that was not confirmed does not stay */
+/*
+ * An address that was not confirmed does not stay
+ * 尚未確認的位址不保留
+ */
 void mem_leave( void ) {
 
     if( mem_input ) {
@@ -82,12 +109,20 @@ void mem_leave( void ) {
 }
 
 
+/*
+ * Called when the screen is chosen: asks for an address.
+ * 選擇此畫面時呼叫：要求輸入位址。
+ */
 void mem_enter( void ) {
 
     mem_input = 1;
 }
 
 
+/*
+ * One frame of physical memory. Nonzero if the HAL failed.
+ * 繪製一次實體記憶體畫面。HAL 失敗時傳回非零。
+ */
 int mem_screen( int key ) {
 
     int col;
@@ -117,6 +152,7 @@ int mem_screen( int key ) {
         else if( key == HKEY_PGUP ) {
 
             // Before address 0 comes the top of 4GB, where the firmware is
+            // 位址 0 之前是 4GB 的頂端，也就是韌體所在位置
             phyaddr = (phyaddr >= HAL_PAGE_SIZE) ? phyaddr - HAL_PAGE_SIZE : 0xffffff00;
         }
 
@@ -137,12 +173,20 @@ int mem_screen( int key ) {
 }
 
 
+/*
+ * Called when the screen is chosen: asks for a port.
+ * 選擇此畫面時呼叫：要求輸入埠位址。
+ */
 void io_enter( void ) {
 
     io_input = 1;
 }
 
 
+/*
+ * One frame of I/O ports. Note that reading some ports has effects.
+ * 繪製一次 I/O port 畫面。請注意，讀取某些埠會產生副作用。
+ */
 int io_screen( int key ) {
 
     int col;
@@ -190,6 +234,10 @@ int io_screen( int key ) {
 }
 
 
+/*
+ * One frame of the 256 bytes of CMOS.
+ * 繪製一次 CMOS 的 256 位元組。
+ */
 int cmos_screen( int key ) {
 
     hex_width( 1 );

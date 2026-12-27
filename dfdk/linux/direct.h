@@ -16,7 +16,10 @@
  * GNU General Public License for more details.
  *
  */
-/* Hardware access without the dfdd driver, same results as in hal.h */
+/*
+ * Hardware access without the dfdd driver, same results as in hal.h
+ * 不使用 dfdd 驅動程式的硬體存取，傳回結果與 hal.h 所述相同
+ */
 #ifndef DFDK_LINUX_DIRECT_H
 #define DFDK_LINUX_DIRECT_H
 

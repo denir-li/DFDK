@@ -15,6 +15,14 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * The interface between the kernel module and dfdk: command numbers and the
+ * structures that go with them. Both sides have to be built from the same
+ * version.
+ *
+ * 核心模組與 dfdk 之間的介面：命令編號及其對應的結構。兩邊必須由相同版本編譯
+ * 而來。
+ */
 #define DFDD_VERSION            "0.9.0"
 
 
@@ -26,6 +34,7 @@
 
 /*
  * IOCTL commands
+ * IOCTL 命令。每一組都依 byte、word、dword 排列，dfdd_size() 依賴這個順序。
  */
 enum {
 
@@ -84,7 +93,10 @@ struct dfdd_pci_t {
 };
 
 
-/* PCIe: reg covers the whole 4KB extended configuration space */
+/*
+ * PCIe: reg covers the whole 4KB extended configuration space
+ * PCIe：reg 涵蓋整個 4KB 延伸組態空間
+ */
 struct dfdd_pcie_t {
 
     unsigned char   bus;
@@ -99,7 +111,10 @@ struct dfdd_pcie_t {
 };
 
 
-/* 64-bit address; explicit padding keeps the layout equal on 32/64-bit */
+/*
+ * 64-bit address; explicit padding keeps the layout equal on 32/64-bit
+ * 64 位元位址；明確的填充欄位讓 32 與 64 位元程式的結構配置相同
+ */
 struct dfdd_mem_t {
 
     unsigned long long  addr;
@@ -110,7 +125,10 @@ struct dfdd_mem_t {
 };
 
 
-/* For memory and I/O, *_READ_256BYTE takes the access size in buf: 2, 4, else 1 */
+/*
+ * For memory and I/O, *_READ_256BYTE takes the access size in buf: 2, 4, else 1
+ * 對記憶體與 I/O 而言，*_READ_256BYTE 的存取寬度由 buf 傳入：2、4，其餘視為 1
+ */
 struct dfdd_io_t {
 
     unsigned int    addr;
@@ -130,7 +148,10 @@ struct dfdd_i2c_t {
 };
 
 
-/* EIO if the CPU does not have it, ENXIO if there is no such CPU */
+/*
+ * EIO if the CPU does not have it, ENXIO if there is no such CPU
+ * CPU 沒有該 MSR 時傳回 EIO，沒有該 CPU 時傳回 ENXIO
+ */
 struct dfdd_msr_t {
 
     unsigned int        cpu;
@@ -147,7 +168,10 @@ struct dfdd_msr_t {
 
 
 #ifdef __KERNEL__
-/* size is 1, 2 or 4 */
+/*
+ * size is 1, 2 or 4
+ * size 為 1、2 或 4
+ */
 unsigned int dfdd_io_read( unsigned int addr, int size );
 void dfdd_io_write( unsigned int value, unsigned int addr, int size );
 void dfdd_io_read_256byte( struct dfdd_io_t *pio, int size );

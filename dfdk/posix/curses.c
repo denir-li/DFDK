@@ -16,7 +16,10 @@
  * GNU General Public License for more details.
  *
  */
-/* Screen, keyboard, files and main() for Linux, FreeBSD and Haiku */
+/*
+ * Screen, keyboard, files and main() for Linux, FreeBSD and Haiku
+ * Linux、FreeBSD 與 Haiku 的螢幕、鍵盤、檔案與 main()
+ */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -36,12 +39,22 @@
 const char *platform_error = "";
 
 
+/*
+ * Why the program had to end.
+ * 程式必須結束的原因。
+ */
 const char *hal_error( void ) {
 
     return platform_error;
 }
 
 
+/*
+ * Sets the error from errno. Returns 1, so that it can end a failing
+ * function.
+ *
+ * 依 errno 設定錯誤訊息。傳回 1，方便失敗的函式直接使用。
+ */
 int posix_fail( void ) {
 
     platform_error = strerror( errno );
@@ -52,6 +65,10 @@ int posix_fail( void ) {
 static const char *notice;
 
 
+/*
+ * Keeps the first notice until hal_notice() asks for it.
+ * 保留第一則通知，直到 hal_notice() 取用。
+ */
 void posix_notice( const char *text ) {
 
     if( !notice ) {
@@ -61,6 +78,10 @@ void posix_notice( const char *text ) {
 }
 
 
+/*
+ * Why something was refused, once. See hal.h.
+ * 某項存取被拒絕的原因，只傳回一次。請見 hal.h。
+ */
 const char *hal_notice( void ) {
 
     const char *text = notice;
@@ -72,10 +93,17 @@ const char *hal_notice( void ) {
 
 /*
  * Screen and keyboard, through ncurses
+ * 螢幕與鍵盤，透過 ncurses
+ */
+
+/*
+ * Starts ncurses, with a color pair for every attribute.
+ * 啟動 ncurses，並為每種屬性建立顏色配對。
  */
 static void con_open( void ) {
 
     // PC attributes have the red and blue bits swapped
+    // PC 屬性的紅色與藍色位元順序相反
     static const short color[ 8 ] = { COLOR_BLACK, COLOR_BLUE, COLOR_GREEN, COLOR_CYAN
                                     , COLOR_RED, COLOR_MAGENTA, COLOR_YELLOW, COLOR_WHITE };
     int i;
@@ -84,6 +112,7 @@ static void con_open( void ) {
     posix_find_terminal();
 #endif
     // How long to wait for the rest of a key sequence after ESC, in ms
+    // 收到 ESC 後，等待按鍵序列其餘部分的時間（毫秒）
     set_escdelay( 50 );
     initscr();
     start_color();
@@ -100,6 +129,10 @@ static void con_open( void ) {
 }
 
 
+/*
+ * Shows a piece of text with one attribute.
+ * 以單一屬性顯示一段文字。
+ */
 void con_draw( int row, int col, unsigned char attr, const char *text, int len ) {
 
     int pair = ((attr >> 1) & 0x38) | (attr & 0x07);
@@ -109,12 +142,20 @@ void con_draw( int row, int col, unsigned char attr, const char *text, int len )
 }
 
 
+/*
+ * All changes of this frame have been drawn.
+ * 本次畫面的變動已全部繪製完成。
+ */
 void con_present( void ) {
 
     refresh();
 }
 
 
+/*
+ * The next key, or HKEY_NONE. Never waits.
+ * 下一個按鍵，沒有則為 HKEY_NONE。絕不等待。
+ */
 int con_getkey( void ) {
 
     int key = getch();
@@ -141,6 +182,12 @@ int con_getkey( void ) {
 
 /*
  * System
+ * 系統
+ */
+
+/*
+ * Local time of day.
+ * 目前的本地時間。
  */
 void sys_time( int *hour, int *min, int *sec ) {
 
@@ -153,12 +200,20 @@ void sys_time( int *hour, int *min, int *sec ) {
 }
 
 
+/*
+ * Short pause between two frames, so that the CPU is not kept busy.
+ * 兩次畫面之間的短暫停頓，避免 CPU 持續忙碌。
+ */
 void sys_idle( void ) {
 
     usleep( 1000 );
 }
 
 
+/*
+ * Loads a whole file into memory, NULL if that fails.
+ * 將整個檔案讀入記憶體，失敗時為 NULL。
+ */
 char *sys_load_file( const char *path, size_t *len ) {
 
     struct stat st;
@@ -183,6 +238,8 @@ char *sys_load_file( const char *path, size_t *len ) {
 /*
  * In the current directory. This runs as root, so it does not follow a link
  * that somebody may have put there.
+ *
+ * 位於目前目錄。程式以 root 執行，因此不跟隨他人可能放置的符號連結。
  */
 int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len ) {
 
@@ -199,6 +256,10 @@ int sys_write_file( const char *path, uint32_t off, const void *buf, size_t len 
 }
 
 
+/*
+ * Reads a part of a file, see hal.h.
+ * 讀取檔案的一部分，請見 hal.h。
+ */
 long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
 
     int fd = open( path, O_RDONLY );
@@ -215,6 +276,10 @@ long sys_read_file( const char *path, uint32_t off, void *buf, size_t len ) {
 }
 
 
+/*
+ * The text for -h.
+ * -h 顯示的說明。
+ */
 static void usage( void ) {
 
     fprintf( stderr, "\n"DFDK_VERTEXT"\n"DFDK_COPYRIGHT );
@@ -231,6 +296,10 @@ static void usage( void ) {
 }
 
 
+/*
+ * Reads the options, opens the platform and runs the program.
+ * 讀取命令列選項、開啟平台並執行程式。
+ */
 int main( int argc, char **argv ) {
 
     const char *device = platform_device;

@@ -16,10 +16,18 @@
  * GNU General Public License for more details.
  *
  */
+/*
+ * I/O ports for platforms where the program may access them directly.
+ * 供程式可以直接存取的平台使用的 I/O port 函式。
+ */
 #include "../hal.h"
 #include "x86.h"
 
 
+/*
+ * Writes one I/O port.
+ * 寫入一個 I/O port。
+ */
 int hal_io_write( uint16_t port, uint32_t value, int size ) {
 
     x86_out( value, port, size );
@@ -27,6 +35,10 @@ int hal_io_write( uint16_t port, uint32_t value, int size ) {
 }
 
 
+/*
+ * Reads one I/O port.
+ * 讀取一個 I/O port。
+ */
 int hal_io_read( uint16_t port, uint32_t *value, int size ) {
 
     *value = x86_in( port, size );
@@ -34,6 +46,10 @@ int hal_io_read( uint16_t port, uint32_t *value, int size ) {
 }
 
 
+/*
+ * Reads 256 bytes of I/O ports, size bytes at a time.
+ * 讀取 256 位元組的 I/O port，每次存取 size 位元組。
+ */
 int hal_io_read_page( uint16_t port, uint8_t *buf, int size ) {
 
     int i;

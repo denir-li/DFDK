@@ -26,6 +26,15 @@
  * CONFIG_STRICT_DEVMEM, which distributions enable, keeps /dev/mem away from
  * system RAM. The kernel lockdown mode (Secure Boot) disables /dev/mem and
  * writing to the PCI configuration space.
+ *
+ * 不使用 dfdd 驅動程式的 Linux：
+ *   /sys/bus/pci/devices/.../config    PCI 與 PCIe 組態空間
+ *   /dev/mem                           MMIO、ROM、韌體表格
+ *   /proc/kcore                        系統 RAM，唯讀
+ *   /dev/cpu/.../msr                   MSR，需載入 msr 模組
+ *
+ * 發行版會啟用 CONFIG_STRICT_DEVMEM，使 /dev/mem 無法存取系統 RAM。核心的
+ * lockdown 模式（Secure Boot）則會停用 /dev/mem，並禁止寫入 PCI 組態空間。
  */
 #define _FILE_OFFSET_BITS 64
 
@@ -44,11 +53,17 @@
 #include "direct.h"
 
 
-/* Where the kernel text mapping starts. Only the direct mapping is of use. */
+/*
+ * Where the kernel text mapping starts. Only the direct mapping is of use.
+ * 核心程式碼對應區的起點。只有直接對應區才有用處。
+ */
 #define KERNEL_TEXT_MAP     0xffffffff80000000ull
 
 
-/* System RAM in /proc/kcore */
+/*
+ * System RAM in /proc/kcore
+ * /proc/kcore 中的系統 RAM
+ */
 typedef struct {
 
     uint64_t    addr;
@@ -66,6 +81,8 @@ static size_t page_size;
 /*
  * The program headers give the physical address of each range, except on
  * old kernels, where it is always 0.
+ *
+ * program header 會提供各段範圍的實體位址，但在舊核心上永遠為 0。
  */
 static void find_ram( void ) {
 
@@ -73,6 +90,8 @@ static void find_ram( void ) {
     Elf64_Phdr ph;
     int i;
 
+    // /proc/kcore is an ELF core file, with one program header for each range
+    // /proc/kcore 是 ELF core 格式的檔案，每段範圍各有一個 program header
     if( (pread( kcore_fd, &eh, sizeof( eh ), 0 ) != sizeof( eh ))
         || memcmp( eh.e_ident, ELFMAG, SELFMAG )
         || (eh.e_ident[ EI_CLASS ] != ELFCLASS64)
@@ -100,12 +119,18 @@ static void find_ram( void ) {
 }
 
 
+/*
+ * Opens what the kernel offers. Nothing here is required.
+ * 開啟核心提供的介面。這裡沒有任何一項是必要的。
+ */
 void direct_open( void ) {
 
     page_size = getpagesize();
 
     // Either may be denied, which the affected screens then tell.
     // O_SYNC: uncached, as MMIO has to be.
+    // 兩者都可能被拒絕，受影響的畫面會自行說明。
+    // O_SYNC：不經快取，MMIO 必須如此。
     mem_fd = open( "/dev/mem", O_RDWR | O_SYNC );
     kcore_fd = open( "/proc/kcore", O_RDONLY );
     if( kcore_fd >= 0 ) {
@@ -115,6 +140,10 @@ void direct_open( void ) {
 }
 
 
+/*
+ * Closes them again.
+ * 關閉上述介面。
+ */
 void direct_close( void ) {
 
     if( mem_fd >= 0 )       close( mem_fd );
@@ -125,6 +154,7 @@ void direct_close( void ) {
 
 /*
  * PCI. Devices the kernel does not know read as all ones.
+ * PCI。核心不認得的裝置，讀取結果為全 1。
  */
 static int open_config( int bus, int dev, int fun, int flags ) {
 
@@ -135,6 +165,10 @@ static int open_config( int bus, int dev, int fun, int flags ) {
 }
 
 
+/*
+ * Reads from the config file of a device in sysfs.
+ * 從 sysfs 中裝置的 config 檔讀取。
+ */
 static void read_config( int bus, int dev, int fun, int reg, uint8_t *buf, int len ) {
 
     int fd = open_config( bus, dev, fun, O_RDONLY );
@@ -143,6 +177,7 @@ static void read_config( int bus, int dev, int fun, int reg, uint8_t *buf, int l
     if( fd >= 0 ) {
 
         // Short for devices without the extended space
+        // 沒有延伸空間的裝置，讀到的長度會較短
         if( pread( fd, buf, len, reg ) < 0 ) {
 
             memset( buf, 0xff, len );
@@ -152,6 +187,10 @@ static void read_config( int bus, int dev, int fun, int reg, uint8_t *buf, int l
 }
 
 
+/*
+ * As hal_pci_read16().
+ * 同 hal_pci_read16()。
+ */
 int direct_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 
     uint8_t buf[ 2 ];
@@ -162,11 +201,16 @@ int direct_pci_read16( int bus, int dev, int fun, int reg, uint16_t *value ) {
 }
 
 
+/*
+ * As hal_pci_write().
+ * 同 hal_pci_write()。
+ */
 int direct_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int size ) {
 
     int fd = open_config( bus, dev, fun, O_RDWR );
 
     // Little endian, and the kernel writes aligned values in one go
+    // little endian，且核心會以單次存取寫入對齊的值
     if( (fd < 0) || (pwrite( fd, &value, size, reg ) != size) ) {
 
         posix_notice( (errno == EPERM) ? "Not written: "POSIX_DENIED : "Not written: no such register" );
@@ -180,6 +224,10 @@ int direct_pci_write( int bus, int dev, int fun, int reg, uint32_t value, int si
 }
 
 
+/*
+ * As hal_pci_read_page().
+ * 同 hal_pci_read_page()。
+ */
 int direct_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 
     read_config( bus, dev, fun, page * HAL_PAGE_SIZE, buf, HAL_PAGE_SIZE );
@@ -190,6 +238,9 @@ int direct_pci_read_page( int bus, int dev, int fun, int page, uint8_t *buf ) {
 /*
  * Physical memory. Mapped for each access: the kernel takes a mapping back
  * when a driver claims the range, and using it then would be a SIGBUS.
+ *
+ * 實體記憶體。每次存取都重新對應：驅動程式取得該範圍時，核心會收回既有的對應，
+ * 繼續使用將造成 SIGBUS。
  */
 static volatile uint8_t *map( uint64_t addr, int prot, void **base ) {
 
@@ -215,6 +266,10 @@ static volatile uint8_t *map( uint64_t addr, int prot, void **base ) {
 }
 
 
+/*
+ * The range of /proc/kcore with this address, NULL if it is not RAM.
+ * /proc/kcore 中包含此位址的範圍；不是 RAM 時為 NULL。
+ */
 static const RamRange *find_range( uint64_t addr ) {
 
     int i;
@@ -231,6 +286,10 @@ static const RamRange *find_range( uint64_t addr ) {
 }
 
 
+/*
+ * As hal_mem_write().
+ * 同 hal_mem_write()。
+ */
 int direct_mem_write( uint64_t addr, uint32_t value, int size ) {
 
     void *base;
@@ -254,7 +313,10 @@ int direct_mem_write( uint64_t addr, uint32_t value, int size ) {
 }
 
 
-/* A piece within one page */
+/*
+ * A piece within one page
+ * 位於單一分頁內的一段
+ */
 static void read_piece( uint64_t addr, uint8_t *buf, int len, int size ) {
 
     const RamRange *r = find_range( addr );
@@ -284,11 +346,16 @@ static void read_piece( uint64_t addr, uint8_t *buf, int len, int size ) {
 }
 
 
+/*
+ * As hal_mem_read_page(). RAM comes from /proc/kcore, the rest from /dev/mem.
+ * 同 hal_mem_read_page()。RAM 由 /proc/kcore 讀取，其餘由 /dev/mem 讀取。
+ */
 int direct_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 
     int done, len;
 
     // At most two pieces, split at the page boundary
+    // 最多分成兩段，在分頁邊界切開
     for( done = 0 ; done < HAL_PAGE_SIZE ; done += len ) {
 
         len = page_size - ((addr + done) & (page_size - 1));
@@ -304,8 +371,13 @@ int direct_mem_read_page( uint64_t addr, uint8_t *buf, int size ) {
 }
 
 
+/* MSRs */
+
 /*
- * MSRs
+ * Reads or writes an MSR with the msr module of the kernel. Nonzero if that
+ * is not possible.
+ *
+ * 透過核心的 msr 模組讀寫 MSR。做不到時傳回非零。
  */
 int direct_msr( int write, int cpu, uint32_t idx, uint64_t *value ) {
 
