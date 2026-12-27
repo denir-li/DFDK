@@ -3,7 +3,7 @@
  * File: dfdk.h
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
- * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir-li@users.noreply.github.com>
  * Modified from LFDK (Linux Firmware Debug Kit) by Denir Li, 2026.
  *
  * This software is licensed under the terms of the GNU General Public
@@ -33,7 +33,7 @@
 #define DFDK_PROGNAME           "dfdk"
 #define DFDK_VERTEXT            DFDK_PROGNAME" version "DFDK_VERSION", Denir Firmware Debug Kit"
 #define DFDK_COPYRIGHT          "Copyright (C) 2006 - 2010, Merck Hung <merckhung@gmail.com>\n" \
-                                "Copyright (C) 2015 - 2026, Denir Li <denir.li@gmail.com>\n"
+                                "Copyright (C) 2015 - 2026, Denir Li <denir-li@users.noreply.github.com>\n"
 #define DFDK_MAX_PCIDEV         1024
 #define DFDK_MAX_PCIBUS         256
 #define DFDK_MAX_PCINAME        75

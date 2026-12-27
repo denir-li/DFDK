@@ -18,7 +18,7 @@ not yet on real hardware.
 This needs no kernel module, so nothing has to be rebuilt after a kernel update.
 The dfdd driver is optional and used when it is loaded, see [Linux](#linux).
 
-If you have any questions, please feel free to contact me by E-Mail - Denir Li (<denir.li@gmail.com>).
+Denir Li (<denir-li@users.noreply.github.com>). This address cannot receive mail, so if you have any questions or found a bug, please open an issue: <https://github.com/denir-li/dfdk/issues>
 
 
 ## Platforms

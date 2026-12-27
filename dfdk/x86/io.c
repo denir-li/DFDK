@@ -3,7 +3,7 @@
  * File: x86/io.c
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
- * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir-li@users.noreply.github.com>
  * Modified from LFDK (Linux Firmware Debug Kit) by Denir Li, 2026.
  *
  * This software is licensed under the terms of the GNU General Public

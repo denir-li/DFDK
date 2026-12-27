@@ -17,7 +17,7 @@ DFDK 分支自 Merck Hung 的 [LFDK (Linux Firmware Debug Kit)](https://sourcefo
 這樣不需要核心模組，因此核心更新後不必重新編譯任何東西。
 `dfdd` 驅動程式為選用，載入後就會使用，請見 [Linux](#linux)。
 
-如有任何問題，歡迎來信：Denir Li (<denir.li@gmail.com>)。
+作者：Denir Li (<denir-li@users.noreply.github.com>)。此信箱無法收信，如有任何問題或發現 bug，請到 Issues 回報：<https://github.com/denir-li/dfdk/issues>
 
 ## 支援平台
 

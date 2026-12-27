@@ -3,7 +3,7 @@
  * File: dfdk.c
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
- * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir-li@users.noreply.github.com>
  * Modified from LFDK (Linux Firmware Debug Kit) by Denir Li, 2026.
  *
  * This software is licensed under the terms of the GNU General Public
@@ -51,7 +51,7 @@ static void base_screen( void ) {
 
     tui_clear( 0, 0, 1, 80, WHITE_RED );
     tui_text( 0, 0, WHITE_RED, "Denir Firmware Debug Kit "DFDK_VERSION );
-    tui_text( 0, 48, WHITE_RED, "Denir Li <denir.li@gmail.com>" );
+    tui_text( 0, 35, WHITE_RED, "Denir Li <denir-li@users.noreply.github.com>" );
 
     tui_clear( 1, 0, 22, 80, WHITE_BLUE );
 

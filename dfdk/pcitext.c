@@ -3,7 +3,7 @@
  * File: pcitext.c
  *
  * Copyright (C) 2006 - 2010 Merck Hung <merckhung@gmail.com>
- * Copyright (C) 2015 - 2026 Denir Li <denir.li@gmail.com>
+ * Copyright (C) 2015 - 2026 Denir Li <denir-li@users.noreply.github.com>
  *
  * Based on lspci of the PCI Utilities,
  * Copyright (c) 1997 - 2026 Martin Mares <mj@ucw.cz>, GNU GPL version 2 or later
