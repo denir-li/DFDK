@@ -48,12 +48,12 @@ enum {
 
     WHITE_RED       = 0x4f,
     WHITE_BLUE      = 0x1f,
-    BLACK_WHITE     = 0x78,
+    BLACK_WHITE     = 0x70,
     CYAN_BLUE       = 0x1b,
     RED_BLUE        = 0x1c,
     YELLOW_BLUE     = 0x1e,
-    BLACK_GREEN     = 0x28,
-    BLACK_YELLOW    = 0x68,
+    BLACK_GREEN     = 0x20,
+    BLACK_YELLOW    = 0x60,
     YELLOW_RED      = 0x4e,
     YELLOW_BLACK    = 0x0e,
     CHANGED         = 0x5f      /* differs from a saved file / 與存檔內容不同 */
