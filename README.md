@@ -21,6 +21,20 @@ The dfdd driver is optional and used when it is loaded, see [Linux](#linux).
 Denir Li (<denir-li@users.noreply.github.com>). This address cannot receive mail, so if you have any questions or found a bug, please open an issue: <https://github.com/denir-li/dfdk/issues>
 
 
+## Screenshots
+
+| | |
+|---|---|
+| ![PCI devices, with names from pci.ids](docs/screenshots/pci-list.png)<br>PCI devices, with names from pci.ids | ![Configuration space of a device](docs/screenshots/pci-registers.png)<br>Configuration space of a device |
+| ![The same decoded, as with lspci -vvv](docs/screenshots/pci-decoded.png)<br>The same decoded, as with `lspci -vvv` | ![Physical memory, after finding a text](docs/screenshots/memory.png)<br>Physical memory, after finding a text |
+| ![ACPI tables and SMBIOS structures](docs/screenshots/tables.png)<br>ACPI tables and SMBIOS structures | ![The known MSRs of a CPU](docs/screenshots/msr.png)<br>The known MSRs of a CPU |
+| ![Memory modules on the SMBus](docs/screenshots/smbus.png)<br>Memory modules on the SMBus | ![The watchdog of the chipset (TCO)](docs/screenshots/tco.png)<br>The watchdog of the chipset (TCO) |
+| ![UEFI variables, on UEFI itself](docs/screenshots/uefi-variables.png)<br>UEFI variables, on UEFI itself | ![Compared with a saved copy: what changed is marked](docs/screenshots/compare.png)<br>Compared with a saved copy: what changed is marked |
+
+Taken in QEMU, started by a Multiboot loader and, for the variables, from UEFI.
+The contents of the memory modules are an example.
+
+
 ## Platforms
 
 The screens are shared; each platform only provides the functions in `dfdk/hal.h`.

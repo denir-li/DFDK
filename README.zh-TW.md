@@ -19,6 +19,20 @@ DFDK 分支自 Merck Hung 的 [LFDK (Linux Firmware Debug Kit)](https://sourcefo
 
 作者：Denir Li (<denir-li@users.noreply.github.com>)。此信箱無法收信，如有任何問題或發現 bug，請到 Issues 回報：<https://github.com/denir-li/dfdk/issues>
 
+## 畫面展示
+
+| | |
+|---|---|
+| ![PCI 裝置清單，名稱來自 pci.ids](docs/screenshots/pci-list.png)<br>PCI 裝置清單，名稱來自 pci.ids | ![裝置的組態空間](docs/screenshots/pci-registers.png)<br>裝置的組態空間 |
+| ![同一裝置解析後的內容，如同 lspci -vvv](docs/screenshots/pci-decoded.png)<br>同一裝置解析後的內容，如同 `lspci -vvv` | ![實體記憶體，搜尋文字後的結果](docs/screenshots/memory.png)<br>實體記憶體，搜尋文字後的結果 |
+| ![ACPI 表格與 SMBIOS 結構](docs/screenshots/tables.png)<br>ACPI 表格與 SMBIOS 結構 | ![CPU 的常用 MSR](docs/screenshots/msr.png)<br>CPU 的常用 MSR |
+| ![SMBus 上的記憶體模組](docs/screenshots/smbus.png)<br>SMBus 上的記憶體模組 | ![晶片組的看門狗（TCO）](docs/screenshots/tco.png)<br>晶片組的看門狗（TCO） |
+| ![UEFI 變數（直接在 UEFI 上執行）](docs/screenshots/uefi-variables.png)<br>UEFI 變數（直接在 UEFI 上執行） | ![與先前儲存的內容比較，標示有變動的部分](docs/screenshots/compare.png)<br>與先前儲存的內容比較，標示有變動的部分 |
+
+以上畫面擷取自 QEMU 虛擬機，由 Multiboot 載入程式啟動，UEFI 變數則是在 UEFI 上執行。
+其中記憶體模組的內容為範例資料。
+
+
 ## 支援平台
 
 各平台共用相同的畫面，各自只需提供 `dfdk/hal.h` 中的函式。
