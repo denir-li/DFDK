@@ -11,7 +11,7 @@ not yet on real hardware.
 
 ## Quick start (Linux)
 
-1. sudo apt-get -y install libncurses5-dev
+1. sudo apt-get -y install libncurses-dev
 2. make -C dfdk
 3. sudo dfdk/dfdk
 

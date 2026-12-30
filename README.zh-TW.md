@@ -10,7 +10,7 @@ DFDK 分支自 Merck Hung 的 [LFDK (Linux Firmware Debug Kit)](https://sourcefo
 
 ## 快速開始（Linux）
 
-1. sudo apt-get -y install libncurses5-dev
+1. sudo apt-get -y install libncurses-dev
 2. make -C dfdk
 3. sudo dfdk/dfdk
 
